@@ -1,8 +1,9 @@
 name: publish
 
 # 打 tag（v*）或手动触发时发布到 npm。
-# 需要仓库 secret：NPM_TOKEN —— 一个带 publish 权限的 npm granular token
-# （npm 现在要求账号开 2FA，或者 token 勾上 "Bypass 2FA"）。
+# 需要仓库 secret：NPM_TOKEN —— 带 publish 权限的 npm granular token
+# （npm 现在要求账号开 2FA，或 token 勾 "Bypass 2FA"）。
+# 没配 NPM_TOKEN 时本工作流会跳过发布并记一条 warning，不把 tag 构建搞红。
 on:
   push:
     tags: ['v*']
@@ -13,7 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +21,12 @@ jobs:
           node-version: '20'
           registry-url: https://registry.npmjs.org
       - run: npm run check
-      - run: npm publish --access public
+      - name: Publish to npm
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::warning::未配置 NPM_TOKEN，跳过 npm 发布"
+            exit 0
+          fi
+          npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
