@@ -1,0 +1,8 @@
+# dsh-hita bundle patch
+#
+# 一行就够：这个插件同时有 Host 半边（数据、HTTP 接口、agent 工具）和
+# Client 半边（sidebar.panellist + main 整页）。Host 行是 Client 半边的载体，
+# 缺了它页面不会出现在 boot graph 里。
+- insert:
+    - id: hita
+      name: dsh-hita

@@ -1,0 +1,124 @@
+# dsh-hita
+
+哈工大校园工作台，作为 [DeepSeek Harness](https://github.com/deepseek-ai) 的插件运行。
+课表、考试、成绩、计划、目标、校园资讯在一个页面里，**同时开放给智能体读写**——
+同一个 `state.json`，页面写、工具写、工具读，三方看到的是同一份数据。
+
+- **今日**：时钟、第几周、今天的课与考试、今日计划（可直接打勾）、本周七天（课 + 考试）、目标进度、两周内考试倒计时、**导入状态栏**（教务登录检测 + 导入 + 回退）
+- **课表**：12 节 × 周一至周日，按周翻页，课程与考试同图（考试斜纹标注），点任意格子即改
+- **考试**：待考 / 已考 / 日期未识别三段 + 倒计时；右侧成绩区给加权学分绩、学分分布与按学期的成绩表
+- **计划**：计划（按天或按周几、可带时间与优先级）与目标（周期、截止、关键结果自动折算进度）
+- **今日哈工大**：今日哈工大公告公示 + 新闻快讯，新闻网学校要闻 / 综合新闻 / 媒体看工大 / 热点专题
+- **智能体**：工作区与会话的二级页，点一条进对话，可新建会话
+
+## ⚠️ 实测范围：只有本部导入实测过
+
+> **联网导入只在「本部（本科）」的真实教务上跑通过。**
+>
+> 本部研究生、深圳、威海三条链路是按同一套机制实现并写进代码的（各自的登录入口、
+> 会话判据、数据接口、作息表都独立建模），但**没有在真实教务上实测**，只在本地假教务
+> 与解析样例上验证过流程与解析。用这三条链路导入时，请把结果当作待验证：
+> 可能出现拿不到数据、字段错位或课表对不上的情况。
+>
+> 本地直接手改课表、手动录考试与成绩、计划、目标、资讯这几块不受影响，四个校区都能用。
+
+## 安装
+
+作为 DSH 插件（bundle）安装：
+
+```
+plugin_manager  install_bundle  dsh-hita
+```
+
+本地开发用目录安装：
+
+```
+plugin_manager  install_bundle  /绝对路径/dsh-hita
+```
+
+从源码装：
+
+```bash
+git clone https://github.com/HIT-A/dsh-hita.git
+cd dsh-hita
+npm run check        # 自检，不需要联网
+```
+
+装完启用即可：插件的 Host 半边负责数据、HTTP 接口与 agent 工具，Client 半边是侧栏里的
+`HITA` 面板。**改了 Host 半边（`index.js`、`lib/*.js`）必须重启宿主进程**；Client 半边
+会跟着页面热替换。
+
+## 导入
+
+三种来源，都在「今日 → 导入状态」里：
+
+| 方式 | 读什么 |
+|---|---|
+| 登录并导入（联网） | 拉起浏览器 → 你手动登录一次 → 插件取回会话，直接请求教务拿此刻的课程 / 考试 / 成绩 |
+| 从日历文件导入 | 任意 `.ics`，按周次还原成课表 |
+| 回退 | 每次导入前自动存的快照，保留最近 8 份 |
+
+**联网导入**不依赖任何外部程序：插件用独立临时 profile 拉起本机 Edge（或 Chrome），
+你在官方登录页手动登录，插件通过 CDP 读回 Cookie 存进自己的 `session.json` 后立刻请求教务。
+账号密码只经过学校自己的页面，插件全程碰不到、也不保存。校外要过 iVPN/aTrust/WebVPN 网关；
+网关登出时会明确告诉你原因，而不是笼统的「导入失败」。
+
+### 四个校区
+
+导入对话框里**四个条目都列出来**（本部本科 / 本部研究生 / 深圳 / 威海），
+每个校区有自己的登录入口与会话判据，点哪一行就走哪一条链路：
+
+| 校区 | 入口 | 数据接口 | 会话判据 | 作息 | 实测 |
+|---|---|---|---|---|---|
+| 本部（本科） | iVPN 门户 → 统一身份认证 → 教务 `/loginCAS` | `/kbcx/queryGrkb` 等 HTML 表格 | `JSESSIONID` + `HIT` | 08:00 起，12 节 | ✅ 已实测 |
+| 本部（研究生） | 同上，教务换成 `yjsgl` | 同上 | `sdp_user_token` + `JSESSIONID` | 同上 | ⚠️ 未实测 |
+| 深圳 | aTrust 门户 → 统一身份认证 → `jw(-hitsz-edu-cn).hitsz.edu.cn` | JSON：`/component/queryXnxq`、`/xszykb/queryxszykbzong`、`/kscxtj/queryXsksByxh`、`/cjgl/grcjcx/*` | `SESSION`，或 `JSESSIONID` + `route` | 08:30 起，第 5 节 14:00 | ⚠️ 未实测 |
+| 威海 | WebVPN（校外）/ 直连（校园网）→ `/loginCAS` | `/kbcx/queryGrkb`、`/kscx/queryKcForXs`、`/cjcx/queryQmcj` | 反代要 `wengine_vpn_ticket*` + `JSESSIONID`；直连只要 `JSESSIONID` | 08:00 起，第 3 节 10:05 | ⚠️ 未实测 |
+
+校区差异集中在 `lib/campuses.js`（入口、域名、作息、能力开关），
+请求底座在 `lib/http.js`，各校区的抓取在 `lib/registrar.js`（本部）、
+`lib/registrar-shenzhen.js`、`lib/registrar-weihai.js`。补齐实测只需要按
+`lib/campuses.js` 里的判据跑一遍，再把结论写回这张表。
+
+**教务登录状态**有两档：开页面时给**本地判断**（看 `session.json` 在不在、存了多久），
+点「联网确认」才真发一次请求问教务。页面会标出当前结论来自哪一档。
+
+## 工具
+
+`hita_overview` · `hita_schedule` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news`
+
+均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法。
+`hita_courses` 的 `import` 动作就是上面那条联网导入链路，`campus` 参数取
+`benbu`（本部本科）/ `benbu-grad`（本部研究生）/ `shenzhen` / `weihai`。
+
+## 开发
+
+```bash
+# 改了 lib/css.js 之后重新注入样式（浏览器插件是单文件，不能 require 本地模块）
+node scripts/build-client.mjs
+
+# 自检
+node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、五个页面能画出内容
+node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、导入去重
+node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
+node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
+```
+
+`npm run check` 会把四个自检串起来跑。改了 Host 半边要重启宿主进程才生效，
+实测有效的办法：`plugin_manager` 的 `set_bundle` 先 `enabled: false` 再 `enabled: true`，
+会重新加载宿主模块。
+
+## 数据
+
+`~/.dsh/<profile>/hita/state.json`。原子替换 + 串行队列，页面与工具同时写不会写坏。
+
+同目录下 `session.json` 存教务会话（Cookie），`snapshots/` 存导入快照。
+插件不读、也不依赖 HITA 桌面版的任何文件，不保存任何账号密码。
+
+设计细节（各校区链路、成绩折算、周次算法、地雷清单）见 [docs/DETAIL.md](docs/DETAIL.md)。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
+
+组织：[HIT-A](https://github.com/HIT-A) · 仓库：[HIT-A/dsh-hita](https://github.com/HIT-A/dsh-hita) · npm：[dsh-hita](https://www.npmjs.com/package/dsh-hita)

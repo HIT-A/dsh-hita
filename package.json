@@ -1,0 +1,71 @@
+{
+  "name": "dsh-hita",
+  "version": "0.1.0",
+  "description": "HITA 校园工作台：今日日程与今日计划、可编辑周课表、目标与计划、今日哈工大资讯，并把课表/计划/资讯开放给智能体读写。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "hita",
+    "hit",
+    "课表",
+    "日程",
+    "计划"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "lib",
+    "docs/DETAIL.md"
+  ],
+  "license": "MIT",
+  "author": "2389654770 <2389654770@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HIT-A/dsh-hita.git"
+  },
+  "homepage": "https://github.com/HIT-A/dsh-hita#readme",
+  "bugs": {
+    "url": "https://github.com/HIT-A/dsh-hita/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/check-client.mjs",
+    "check:host": "node scripts/check-host.mjs",
+    "check:offline": "node scripts/check-offline.mjs",
+    "check:campuses": "node scripts/check-campuses.mjs",
+    "check": "node scripts/check-offline.mjs && node scripts/check-host.mjs && node scripts/check-campuses.mjs && node scripts/check-client.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    },
+    "manifestVersion": 1
+  }
+}
