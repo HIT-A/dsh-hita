@@ -15,11 +15,14 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.0.0** — 首个发行版（2026-11-29） |
-| 适配 DSH | **0.2.2-rc.5** |
-| 版本约束 | `package.json` → `engines.dsh = "^0.2.2-rc.5"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
-| 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11 |
+| 插件版本 | **1.0.1** — 兼容范围扩展到 `0.2.1-rc.1`（2026-11-29） |
+| 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
+| 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
+| 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
 | Node | ≥ 20（桌面端自带 24.x） |
+
+`^0.2.1-rc.1` 按 semver 预发布规则覆盖 `0.2.1-rc.1` 至 `0.3.0` 之前的版本；
+`0.2.1-rc.1` 之前的 alpha 不在支持范围。
 
 插件版本走 semver：`major` 动数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 每个版本的变更见 [CHANGELOG.md](CHANGELOG.md)。
