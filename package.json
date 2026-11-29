@@ -1,6 +1,6 @@
 {
   "name": "dsh-hita",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "HITA 校园工作台：今日日程与今日计划、可编辑周课表、目标与计划、今日哈工大资讯，并把课表/计划/资讯开放给智能体读写。",
   "keywords": [
     "dsh",

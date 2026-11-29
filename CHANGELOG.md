@@ -3,6 +3,19 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.0.2 — 2026-11-29
+
+修复：考试类型以查询的考试时间段为准（issue #5）。
+
+- `parseExams(html, requestedType)` 新增可选查询类型：拿到本次 `kssjd` 的类型时以它为准，
+  不再被行内「考试时间段」覆盖。教务这一列不可靠 —— 期中场次也可能写成「期末」，
+  行内优先会把期中统一标成期末。不传查询类型时仍保留行内类型，便于直接解析页面。
+- `fetchBenbu` 按 `label` 调用 `parseExams`，与组织内 HITA_NEXT 的 `LegacyWebExams` 一致。
+- 本机真导入核对：15 门课 / 7 场考试，期中 2（10-31 热统、11-07 量子力学）、期末 5；
+  面板考试页、`/api/hita/exams`、`/api/hita/snapshot` 三处一致。
+- `docs/DETAIL.md` 补充说明考试类型来源；`scripts/check-host.mjs` 增加回归用例
+  （期中页行内写「期末」时查询类型胜出；日期与时刻不受影响；不传查询类型保留行内类型）。
+
 ## 1.0.1 — 2026-11-29
 
 兼容范围扩展，不改页面、数据结构与工具签名。
