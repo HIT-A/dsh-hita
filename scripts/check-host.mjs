@@ -1148,6 +1148,35 @@ assert.ok(typeColumn[0].type.includes('期末'), `行内类型应被采用，实
 ok('考试时间段是类型列');
 
 /**
+ * 回归 #5：期中考试被统一提取为期末考试。
+ *
+ * 教务的「考试时间段」列不可靠 —— 期中场次也可能被写成「期末」。
+ * 所以查询用的 kssjd 类型必须覆盖行内文字；HITA_NEXT 的 `LegacyWebExams`
+ * 也是直接采用查询类型。
+ */
+const midtermOverride = parseExams(`
+<table>
+<tr><th>序号</th><th>课程名称</th><th>考试地点</th><th>考试具体时间</th><th>考试时间段</th></tr>
+<tr><td>1</td><td>课程甲</td><td>一校区-教一楼-101</td><td>2026年11月03日(第10周 星期二)13:30-15:00</td><td>期末</td></tr>
+<tr><td>2</td><td>课程乙</td><td>一校区-教二楼-202</td><td>2026年11月10日(第11周 星期二)15:45-17:45</td><td>期末</td></tr>
+</table>`, '期中');
+assert.ok(midtermOverride !== null, '期中页应能认出来');
+assert.equal(midtermOverride.length, 2, `期中页应有 2 场，实际 ${midtermOverride?.length}`);
+assert.deepEqual(midtermOverride.map((exam) => exam.type), ['期中', '期中'], '查询类型必须覆盖行内「期末」');
+assert.equal(midtermOverride[0].date, '2026-11-03', '期中日期不能被类型修复影响');
+assert.equal(midtermOverride[1].start, '15:45', '期中时刻不能被类型修复影响');
+ok('期中查询覆盖行内期末', '期中页 2 场 → 期中');
+
+/** 没有查询类型时（直接解析页面）仍保留行内类型，诊断时不会丢信息。 */
+const midtermNoQuery = parseExams(`
+<table>
+<tr><th>课程名称</th><th>考试时间段</th><th>考试地点</th><th>考试时间</th></tr>
+<tr><td>课程乙</td><td>期末</td><td>一校区-教二楼-202</td><td>2026-11-10 15:45-17:45</td></tr>
+</table>`);
+assert.equal(midtermNoQuery?.[0]?.type, '期末', '不传查询类型时保留行内类型');
+ok('无查询类型保留行内类型');
+
+/**
  * rowspan 展开：同一门课多场考试时，课程名会被合并单元格。
  * 不展开的话第二行整体左移，课程名读成日期。
  */
