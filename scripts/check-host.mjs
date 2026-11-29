@@ -919,6 +919,31 @@ assert.equal(robotics.sectionCount, 2, '第 9,10 节应为 2 节');
 assert.equal(robotics.endTime, '20:15', '第 10 节末是 20:15');
 ok('连堂课按节次列算节数', `量子力学 第3-4节 10:00-11:45`);
 
+/**
+ * 单元格写成三行（课程名 / 教师[周次]周 / 教室）时，教室不能变成另一门课。
+ *
+ * 旧规则「上一行含周次、当前行不含周次就开新块」会把第三行切成独立块，
+ * 于是多出一门叫「D404」的课，还和真课同天同节 —— 去重键不同，合并不掉。
+ * 见 issue #10。
+ */
+const threeLines = parseTimetable(`
+<table class="addlist_01">
+<tr><td>时段</td><td>节次</td><td>周一</td><td>周二</td><td>周三</td><td>周四</td><td>周五</td><td>周六</td><td>周日</td></tr>
+<tr><td>上午</td><td>第1,2节</td><td>线性代数<br>赵老师[1-16]周<br>D404</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>`);
+assert.equal(threeLines.length, 1, `三行单元格应只出 1 门课，实际 ${threeLines.length}`);
+assert.equal(threeLines[0].name, '线性代数');
+assert.equal(threeLines[0].classroom, 'D404', '教室行应并进上一块');
+
+/** 真正「一格两门课」仍要拆成两门，不能被上面的合并规则吃掉。 */
+const twoInCell = parseTimetable(`
+<table class="addlist_01">
+<tr><td>时段</td><td>节次</td><td>周一</td><td>周二</td><td>周三</td><td>周四</td><td>周五</td><td>周六</td><td>周日</td></tr>
+<tr><td>上午</td><td>第3,4节</td><td>课A<br>教师A[1-16]周101<br>课B<br>教师B[2-18]周102</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>`);
+assert.equal(twoInCell.length, 2, `一格两门课应拆成 2 门，实际 ${twoInCell.length}`);
+ok('三行单元格不产生假课', 'issue #10 → 教室并回上一块，两门课仍拆两门');
+
 /** 单节写的课（「第5节」）不能被误算成两节。 */
 const singleSpan = parseTimetable(`
 <table class="addlist_01">
