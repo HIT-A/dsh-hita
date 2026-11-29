@@ -26,6 +26,7 @@ const { mergeImport } = await import('../lib/import-hita.js');
 const { createActions } = await import('../lib/routes.js');
 const { buildToolDefs } = await import('../lib/tools.js');
 const { unfold, parseIcsDate, importIcs, listIcsCandidates } = await import('../lib/ics.js');
+const { importTimetableFile, buildTemplate, listLocalCandidates } = await import('../lib/local-import.js');
 const { readSession, detectLogin, humanHours, SESSION_FILE } = await import('../lib/login-check.js');
 const { createSnapshots } = await import('../lib/snapshots.js');
 const { parseSjjxHtml, parseEelabJson, classifyExperiment, countExperimentKinds } = await import('../lib/experiments.js');
@@ -395,6 +396,171 @@ try { importIcs('BEGIN:VCALENDAR\nEND:VCALENDAR'); } catch (error) {
 }
 assert.ok(icsThrew, '空日历应抛错');
 ok('ICS 空文件报错');
+
+/* --------------------------- 本地课表文件导入（第四版：xls/xlsx/csv/txt） */
+//
+// 模板结构照 issue 里那张 .xls：星期一…星期日 × 第1,2节，格内两行
+// 「课程名 / 教师[周次]周教室」；示例数据换成通用占位（不携带原作者元数据）。
+// xlsx 是同一张表另存的，两个读取器必须得到完全一样的结果。
+const xlsBytes = await readFile(new URL('../assets/timetable-template.xls', import.meta.url));
+const xlsxBytes = await readFile(new URL('../assets/timetable-template.xlsx', import.meta.url));
+
+const xlsPack = importTimetableFile(xlsBytes, 'XXX课表.xls', { defaultWeeks: 20 });
+assert.equal(xlsPack.format, 'xls');
+assert.equal(xlsPack.courses.length, 3, `模板应读出 3 条课次，实际 ${xlsPack.courses.length}`);
+const xlsMath = xlsPack.courses.find((course) => course.name === '高等数学');
+assert.ok(xlsMath !== undefined, '周一第 1,2 节应有「高等数学」');
+assert.equal(xlsMath.teacher, '张老师');
+assert.equal(xlsMath.classroom, '正心101');
+assert.equal(xlsMath.dayOfWeek, 1);
+assert.equal(xlsMath.beginSection, 1);
+assert.equal(xlsMath.sectionCount, 2);
+assert.deepEqual(xlsMath.weeks, Array.from({ length: 16 }, (_, i) => i + 1), '周次应从「[1-16]周」读出');
+const xlsPhysics = xlsPack.courses.find((course) => course.name === '大学物理');
+assert.equal(xlsPhysics.dayOfWeek, 3, '大学物理应在周三');
+assert.equal(xlsPhysics.beginSection, 3);
+assert.equal(xlsPhysics.classroom, '致知201');
+const xlsCode = xlsPack.courses.find((course) => course.name === '程序设计');
+assert.equal(xlsCode.dayOfWeek, 2, '程序设计应在周二');
+assert.deepEqual(xlsCode.weeks, [2, 3, 4, 5, 6, 7, 8]);
+assert.equal(xlsPack.skipped, 0);
+assert.ok(xlsPack.title.includes('课表导入模板'), '应读出模板标题');
+ok('本地 · xls 模板', `${xlsPack.courses.length} 条 / ${xlsPack.title}`);
+
+const xlsxPack = importTimetableFile(xlsxBytes, 'XXX课表.xlsx', { defaultWeeks: 20 });
+assert.equal(xlsxPack.format, 'xlsx');
+const brief = (list) => list.map((course) => [
+  course.name, course.teacher, course.classroom, course.dayOfWeek,
+  course.beginSection, course.sectionCount, course.weeks.join(','),
+]);
+assert.deepEqual(brief(xlsxPack.courses), brief(xlsPack.courses), 'xls 与 xlsx 必须读出同一张课表');
+ok('本地 · xlsx 与 xls 一致', `${xlsxPack.courses.length} 条`);
+
+const csvTemplate = await buildTemplate('csv');
+assert.equal(csvTemplate[0], 0xef, 'CSV 模板带 UTF-8 BOM（Excel 打开不乱码）');
+const csvPack = importTimetableFile(csvTemplate, 'template.csv');
+assert.equal(csvPack.courses.length, 4, 'csv 清单模板应读出 4 门课');
+assert.equal(csvPack.courses[0].name, '高等数学');
+assert.equal(csvPack.courses[0].dayOfWeek, 1);
+assert.equal(csvPack.courses[0].sectionCount, 2);
+// 模板里有一行是「[1，3-9]周」—— 全角逗号必须和半角一样处理。
+const csvSignals = csvPack.courses.find((course) => course.name === '信号与系统');
+assert.deepEqual(csvSignals.weeks, [1, 3, 4, 5, 6, 7, 8, 9], '全角逗号分隔的周次也要读全');
+assert.equal(csvPack.skipped, 0);
+ok('本地 · csv 清单', `${csvPack.courses.length} 门`);
+
+const txtTemplate = await buildTemplate('txt');
+const txtPack = importTimetableFile(txtTemplate, 'template.txt');
+assert.equal(txtPack.courses.length, 4, 'txt 清单模板应读出 4 门课');
+assert.equal(txtPack.courses[1].name, '大学物理');
+assert.equal(txtPack.courses[1].beginSection, 3);
+ok('本地 · txt 清单', `${txtPack.courses.length} 门`);
+
+// 网格布局同样可以存成 CSV：引号里允许换行，一门课两行。
+const gridCsv = [
+  '\uFEFF,,星期一,星期二',
+  '上午,"第1,2节","课程A\n教师A[1-9]周A101","课程B\n教师B[2-4]周B202"',
+  '下午,"第5,6节",,',
+].join('\r\n');
+const gridCsvPack = importTimetableFile(Buffer.from(gridCsv, 'utf8'), 'grid.csv');
+assert.equal(gridCsvPack.courses.length, 2, '网格 CSV 应读出 2 门课');
+assert.equal(gridCsvPack.courses[0].name, '课程A');
+assert.equal(gridCsvPack.courses[1].classroom, 'B202');
+assert.equal(gridCsvPack.courses[1].dayOfWeek, 2);
+ok('本地 · 网格 CSV');
+
+// 教务系统常把 HTML 表格存成 .xls，也要能读。
+const htmlXls = Buffer.from(`<html><body><table class="addlist_01">
+<tr><td></td><td></td><td>星期一</td><td>星期二</td><td>星期三</td><td>星期四</td><td>星期五</td><td>星期六</td><td>星期日</td></tr>
+<tr><td>上午</td><td>第1,2节</td><td>高等数学</br>张三[1-16]周正心101</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table></body></html>`, 'utf8');
+const htmlPack = importTimetableFile(htmlXls, 'export.xls');
+assert.equal(htmlPack.courses.length, 1, 'HTML 伪装成 .xls 时应读出一门课');
+assert.equal(htmlPack.courses[0].teacher, '张三');
+assert.equal(htmlPack.courses[0].classroom, '正心101');
+ok('本地 · HTML 伪装 .xls');
+
+// rowspan 把「上午」合两行时，后面的星期列不能整体左移。
+const rowspanHtml = Buffer.from(`<table>
+<tr><td></td><td></td><td>星期一</td><td>星期二</td><td>星期三</td><td>星期四</td><td>星期五</td><td>星期六</td><td>星期日</td></tr>
+<tr><td rowspan="2">上午</td><td>第1,2节</td><td>课程A</br>教师A[1-9]周A101</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>第3,4节</td><td>课程B</br>教师B[3-5]周B202</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>`, 'utf8');
+const rowspanPack = importTimetableFile(rowspanHtml, 'rowspan.xls');
+assert.equal(rowspanPack.courses.length, 2, 'rowspan 表格应读出两门课');
+assert.equal(rowspanPack.courses[1].dayOfWeek, 1, 'rowspan 后课程 B 仍在周一');
+assert.equal(rowspanPack.courses[1].beginSection, 3);
+ok('本地 · HTML rowspan 对齐');
+
+// 模板下载：xlsx 必须是真正的 ZIP（PK 开头）。
+const xlsxTemplate = await buildTemplate('xlsx');
+assert.equal(xlsxTemplate[0], 0x50, 'xlsx 模板应是 ZIP（PK）');
+assert.equal(xlsxTemplate[1], 0x4b);
+ok('本地 · 模板下载');
+
+// 认不出结构时要给可读错误，不是返回空课表。
+let badThrew = false;
+try {
+  importTimetableFile(Buffer.from('随便写点东西\n没有表头', 'utf8'), 'bad.txt');
+} catch (error) {
+  badThrew = true;
+  assert.ok(String(error.message).includes('模板'), '错误里应提示下载模板');
+}
+assert.ok(badThrew, '认不出结构应抛错');
+let unsupportedThrew = false;
+try {
+  importTimetableFile(Buffer.from('%PDF'), 'a.pdf');
+} catch (error) {
+  unsupportedThrew = true;
+  assert.ok(String(error.message).includes('不支持'), '错误里应说明格式不支持');
+}
+assert.ok(unsupportedThrew, '不支持的扩展名应抛错');
+ok('本地 · 错误提示');
+
+// 候选扫描：把模板放进数据目录，应被列出来。
+const scanDir = join(sandbox, 'scan-local');
+await mkdir(scanDir, { recursive: true });
+await writeFile(join(scanDir, '课表.csv'), csvTemplate);
+const scanRows = await listLocalCandidates(scanDir);
+assert.ok(scanRows.some((row) => row.path === join(scanDir, '课表.csv')), '数据目录里的课表文件应被扫到');
+assert.ok(scanRows.every((row) => ['xls', 'xlsx', 'csv', 'txt'].includes(row.ext)), '候选只应包含支持的格式');
+ok('本地 · 候选扫描', `${scanRows.length} 个`);
+
+// 走一遍宿主动作：快照、合并、重复导入不翻倍。
+const localDir = join(sandbox, 'local-actions');
+await mkdir(localDir, { recursive: true });
+let localState = emptyState();
+const localStore = {
+  info: () => ({ dir: localDir }),
+  read: async () => structuredClone(localState),
+  update: async (mutate) => {
+    const draft = structuredClone(localState);
+    await mutate(draft);
+    localState = normalizeState(draft);
+    return structuredClone(localState);
+  },
+};
+const localActions = createActions({ store: localStore, news: null });
+const firstLocal = await localActions.runLocalImport({
+  name: 'XXX课表.xls',
+  data: xlsBytes.toString('base64'),
+});
+assert.equal(firstLocal.added, 3, '第一次本地导入应新增 3 条');
+assert.equal(firstLocal.imported.courses, 3);
+const localAfterFirst = await localActions.readState();
+assert.equal(localAfterFirst.courses.length, 3);
+assert.ok(localAfterFirst.courses.every((course) => course.source === 'local'), '本地导入的课应标记为 local');
+assert.ok(localAfterFirst.timetables.some((timetable) => timetable.kind === 'imported'), '应有一份导入课表');
+const secondLocal = await localActions.runLocalImport({
+  name: 'XXX课表.xlsx',
+  data: xlsxBytes.toString('base64'),
+});
+assert.equal(secondLocal.added, 0, '重复导入不应新增');
+assert.equal(secondLocal.updated, 3, '重复导入应更新原条目');
+assert.equal((await localActions.readState()).courses.length, 3, '重复导入后仍应是 3 条');
+const localSnapshots = await localActions.listSnapshots();
+assert.ok(localSnapshots.length >= 2 && localSnapshots[0].kind === 'local', '每次导入都应存 local 快照');
+ok('本地 · 导入动作', `新增 ${firstLocal.added} / 更新 ${secondLocal.updated} / 快照 ${localSnapshots.length}`);
 
 // --- 登录状态检测（第五版：插件自己的 session.json） ---
 //

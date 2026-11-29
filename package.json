@@ -28,6 +28,7 @@
     "icon.svg",
     "locale/*.json",
     "lib",
+    "assets",
     "docs/DETAIL.md",
     "CHANGELOG.md"
   ],
