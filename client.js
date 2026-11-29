@@ -895,6 +895,38 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
 }
+
+/* 本地课表导入：模板预览与文件选择 */
+.hta-template {
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 8px 0 10px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.hta-template-title { font-size: 11.5px; font-weight: 600; margin-bottom: 4px; }
+.hta-template-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 10.5px;
+}
+.hta-template-grid th,
+.hta-template-grid td {
+  border: 1px solid var(--dsw-alias-border-l1);
+  padding: 3px 5px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.hta-template-grid th {
+  background: var(--dsw-alias-bg-layer-1);
+  font-weight: 600;
+}
+.hta-file-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.hta-file-actions .hta-btn { text-decoration: none; }
+.hta-file-input { display: none; }
 `;
     /* @@CSS-END@@ */
 
@@ -1124,6 +1156,23 @@ window.__ModuleLoader__.load({
     'label.sessionOtherCampus': '会话属于 {campus}，这个校区还没有',
       'label.importIcs': '从日历文件导入',
       'label.importIcsDesc': '读 .ics 文件（学校校历、手机日历导出、HITA 生成的 schedule.ics），按周次还原成课表。',
+      'label.importFile': '从课表文件导入',
+      'label.importFileDesc': '支持 .xls / .xlsx / .csv / .txt。表格可以是「星期一…星期日 × 第1,2节」的课表网格，也可以是「课程名称 / 星期 / 节次 / 周次」的清单。',
+      'label.importFileTemplate': '导入模板',
+      'label.importFileTemplateDesc': '不确定格式就下载模板：xls/xlsx 是课表网格，csv/txt 是清单。照着填，再从这里导入。',
+      'label.importFileExample': '网格模板长这样：第一行课名，第二行「教师[周次]周教室」',
+      'label.templateXls': '下载 .xls 模板',
+      'label.templateXlsx': '下载 .xlsx 模板',
+      'label.templateCsv': '下载 .csv 模板',
+      'label.templateTxt': '下载 .txt 模板',
+      'label.importFilePick': '选择文件…',
+      'label.importFilePath': '或直接填绝对路径',
+      'label.importFileScanning': '正在找课表文件…',
+      'label.importFileFound': '这些文件可以直接导入：',
+      'label.noLocalFiles': '没找到课表文件（扫了插件数据目录、下载、桌面、文档）。',
+      'label.importDoneFile': '本地导入完成：课程 {courses} 门',
+      'label.importDoneFileSkipped': '本地导入完成：课程 {courses} 门，跳过 {skipped} 行',
+      'label.importFileReadFailed': '读不了这个文件，请换一个再试。',
       'label.importRollback': '回退',
       'label.importRollbackTitle': '回退到上一版',
       'label.importRollbackDesc': '每次导入前都会自动存一份快照；回退只恢复课程/考试/成绩，不动计划与目标。',
@@ -1388,6 +1437,23 @@ window.__ModuleLoader__.load({
     'label.sessionOtherCampus': 'The session belongs to {campus}; this campus has none yet',
       'label.importIcs': 'From a calendar file',
       'label.importIcsDesc': 'Reads an .ics file (school calendar, phone export, or the schedule.ics HITA wrote) and restores it into weekly courses.',
+      'label.importFile': 'From a timetable file',
+      'label.importFileDesc': 'Supports .xls / .xlsx / .csv / .txt. The table can be a timetable grid (Monday…Sunday × sections 1,2…) or a list with course / weekday / sections / weeks columns.',
+      'label.importFileTemplate': 'Import template',
+      'label.importFileTemplateDesc': 'Not sure about the format? Download a template: xls/xlsx are timetable grids, csv/txt are lists. Fill one in and import it here.',
+      'label.importFileExample': 'The grid template looks like this: course name on the first line, teacher[weeks]week room on the second',
+      'label.templateXls': 'Download .xls',
+      'label.templateXlsx': 'Download .xlsx',
+      'label.templateCsv': 'Download .csv',
+      'label.templateTxt': 'Download .txt',
+      'label.importFilePick': 'Choose a file…',
+      'label.importFilePath': 'Or type an absolute path',
+      'label.importFileScanning': 'Looking for timetable files…',
+      'label.importFileFound': 'These files can be imported directly:',
+      'label.noLocalFiles': 'No timetable file found (checked the plugin data dir, Downloads, Desktop, Documents).',
+      'label.importDoneFile': 'Local import: {courses} courses',
+      'label.importDoneFileSkipped': 'Local import: {courses} courses, {skipped} rows skipped',
+      'label.importFileReadFailed': 'Could not read this file. Try another one.',
       'label.importRollback': 'Roll back',
       'label.importRollbackTitle': 'Roll back to the previous version',
       'label.importRollbackDesc': 'Every import saves a snapshot first; rolling back restores courses, exams, and scores only — plans and goals stay.',
@@ -1598,7 +1664,7 @@ window.__ModuleLoader__.load({
       '/plan', '/plan/toggle', '/plan/delete',
       '/goal', '/goal/status', '/goal/delete',
       '/news/refresh',
-      '/import', '/import/confirm', '/import/discard', '/import/session', '/import/ics', '/import/json',
+      '/import', '/import/confirm', '/import/discard', '/import/session', '/import/ics', '/import/file', '/import/json',
       '/login/start', '/login/nudge', '/login/cancel',
       '/logout', '/snapshot/restore',
     ]);
@@ -3457,16 +3523,20 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = useState('jwts');
       const [rows, setRows] = useState(null);
       const [icsRows, setIcsRows] = useState(null);
+      const [localRows, setLocalRows] = useState(null);
       const [snapRows, setSnapRows] = useState(null);
       const [manualPath, setManualPath] = useState('');
+      const [localPath, setLocalPath] = useState('');
       const [error, setError] = useState('');
       const [busy, setBusy] = useState(false);
       /** 当前登录阶段文案（来自宿主对页面的归类）。 */
       const [stage, setStage] = useState('');
+      const fileInputRef = useRef(null);
 
       useEffect(() => {
         api('/imports').then((data) => setRows(data.rows ?? [])).catch((problem) => setError(String(problem?.message ?? problem)));
         api('/imports/ics').then((data) => setIcsRows(data.rows ?? [])).catch(() => setIcsRows([]));
+        api('/imports/local').then((data) => setLocalRows(data.rows ?? [])).catch(() => setLocalRows([]));
         api('/snapshots').then((data) => setSnapRows(data.rows ?? [])).catch(() => setSnapRows([]));
       }, []);
 
@@ -3623,6 +3693,60 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** 浏览器里读文件 → base64；不用路径，页面和宿主不在同一台机器时也能导。 */
+      function readAsBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error(T('label.importFileReadFailed')));
+          reader.onload = () => {
+            const text = String(reader.result ?? '');
+            const comma = text.indexOf(',');
+            resolve(comma < 0 ? '' : text.slice(comma + 1));
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function runLocal(input) {
+        setBusy(true);
+        setError('');
+        try {
+          const result = await api('/import/file', input);
+          await hita.load();
+          setBusy(false);
+          const skipped = Number(result.skipped ?? 0);
+          onSaved((skipped > 0 ? T('label.importDoneFileSkipped') : T('label.importDoneFile'))
+            .replace('{courses}', String(result.imported?.courses ?? 0))
+            .replace('{skipped}', String(skipped)));
+          onClose();
+        } catch (problem) {
+          setError(String(problem?.message ?? problem));
+          setBusy(false);
+        }
+      }
+
+      function runLocalPath(path) {
+        const target = String(path ?? '').trim();
+        if (target === '') { setError(T('label.importFilePath')); return; }
+        void runLocal({ path: target });
+      }
+
+      async function onPickFile(event) {
+        const file = event.target?.files?.[0];
+        if (event.target !== undefined && event.target !== null) event.target.value = '';
+        if (!file) return;
+        setBusy(true);
+        setError('');
+        try {
+          const data = await readAsBase64(file);
+          if (data === '') throw new Error(T('label.importFileReadFailed'));
+          await runLocal({ name: file.name, data });
+        } catch (problem) {
+          setError(String(problem?.message ?? problem));
+          setBusy(false);
+        }
+      }
+
       async function restore(name) {
         setBusy(true);
         setError('');
@@ -3719,6 +3843,65 @@ window.__ModuleLoader__.load({
             onClick: () => runIcs(manualPath),
           }, T('label.import'))));
 
+      const templateExample = [
+        ['第1,2节', '高等数学\n张老师[1-16]周正心101', '—', '—'],
+        ['第3,4节', '—', '—', '大学物理\n李老师[1-9]周致知201'],
+        ['第5,6节', '—', '程序设计\n王老师[2-8]周计算中心302', '—'],
+      ];
+      const filePanel = h('div', { className: 'hta-source' },
+        h('div', { className: 'hta-source-head' },
+          h('span', { className: 'hta-source-title' }, T('label.importFile'))),
+        h('div', { className: 'hta-source-desc' }, T('label.importFileDesc')),
+        h('div', { className: 'hta-template' },
+          h('div', { className: 'hta-template-title' }, T('label.importFileTemplate')),
+          h('div', { className: 'hta-source-desc', style: { marginBottom: 6 } }, T('label.importFileTemplateDesc')),
+          h('div', { className: 'hta-import-sub', style: { marginBottom: 4 } }, T('label.importFileExample')),
+          h('table', { className: 'hta-template-grid' },
+            h('thead', null,
+              h('tr', null, ['节次', '星期一', '星期二', '星期三'].map((label) => h('th', { key: label }, label)))),
+            h('tbody', null, templateExample.map((row, rowIndex) => h('tr', { key: rowIndex },
+              row.map((cell, cellIndex) => h('td', { key: cellIndex }, cell)))))),
+          h('div', { className: 'hta-file-actions' },
+            [['xls', 'label.templateXls'], ['xlsx', 'label.templateXlsx'], ['csv', 'label.templateCsv'], ['txt', 'label.templateTxt']]
+              .map(([format, labelKey]) => h('a', {
+                key: format, className: 'hta-btn', 'data-size': 'sm',
+                href: `${API}/import/template?format=${format}`,
+                download: `hita-timetable-template.${format}`,
+              }, T(labelKey))))),
+        localRows === null
+          ? h(Empty, null, T('label.importFileScanning'))
+          : localRows.length === 0
+            ? h(Empty, null, T('label.noLocalFiles'))
+            : h('div', null,
+              h('div', { className: 'hta-import-sub', style: { marginBottom: 2 } }, T('label.importFileFound')),
+              localRows.map((row) => h('div', { key: row.path, className: 'hta-source-row' },
+                h('span', { className: 'hta-badge' }, `.${row.ext}`),
+                h('span', { className: 'hta-source-path' }, row.path),
+                h('span', { className: 'hta-snap-counts' }, `${Math.round(row.size / 1024)} KB`),
+                h('button', {
+                  type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+                  disabled: busy, onClick: () => runLocal({ path: row.path }),
+                }, T('label.import'))))),
+        h('div', { style: { display: 'flex', gap: 6, marginTop: 8 } },
+          h('input', {
+            ref: fileInputRef, className: 'hta-file-input', type: 'file',
+            accept: '.xls,.xlsx,.csv,.txt', onChange: onPickFile,
+          }),
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-variant': 'primary', disabled: busy,
+            onClick: () => fileInputRef.current?.click(),
+          }, T('label.importFilePick')),
+          h('input', {
+            className: 'hta-input', value: localPath,
+            placeholder: T('label.importFilePath'),
+            onChange: (event) => setLocalPath(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') runLocalPath(localPath); },
+          }),
+          h('button', {
+            type: 'button', className: 'hta-btn', disabled: busy,
+            onClick: () => runLocalPath(localPath),
+          }, T('label.import'))));
+
       const snapPanel = h('div', { className: 'hta-source' },
         h('div', { className: 'hta-source-head' },
           h('span', { className: 'hta-source-title' }, T('label.importRollbackTitle'))),
@@ -3739,7 +3922,9 @@ window.__ModuleLoader__.load({
                 disabled: busy, onClick: () => restore(row.name),
               }, T('label.importRollback')))));
 
-      const panel = tab === 'jwts' ? jwtsPanel : (tab === 'ics' ? icsPanel : snapPanel);
+      const panel = tab === 'jwts'
+        ? jwtsPanel
+        : (tab === 'file' ? filePanel : (tab === 'ics' ? icsPanel : snapPanel));
 
       return h(Modal, {
         title: T('label.importTitle'),
@@ -3749,7 +3934,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'hta-form' },
           error ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 12 } }, error) : null,
           h('div', { className: 'hta-tabs', style: { marginBottom: 10 } },
-            [['jwts', T('label.importJwts')], ['ics', T('label.importIcs')], ['rollback', T('label.importRollback')]]
+            [['jwts', T('label.importJwts')], ['file', T('label.importFile')], ['ics', T('label.importIcs')], ['rollback', T('label.importRollback')]]
               .map(([id, label]) => h('button', {
                 key: id, type: 'button', className: 'hta-tab',
                 'data-on': tab === id ? '1' : '0',
