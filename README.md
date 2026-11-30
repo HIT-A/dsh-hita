@@ -151,7 +151,8 @@ GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=�
 
 **错误要能分清**：参数非法（日期/节次/不认识的校区）返回 HTTP 400 与 `bad-request`；
 没有会话是 `no-cookie`，会话失效是 `session-expired` / `gateway-login`，连不上是
-`network-error`，页面认不出是 `parse-error`，不在当前学期是 `outside-term`，
+`network-error`，页面认不出是 `parse-error`，学期信息缺失是 `term-unknown`，
+不在当前学期是 `outside-term`，
 教学楼找不到是 `unknown-building`。这些都不会返回空列表。其它校区明确
 `unsupported-campus`。
 

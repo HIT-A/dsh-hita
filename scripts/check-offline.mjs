@@ -241,6 +241,8 @@ for (const [label, args, reason] of badCases) {
   check(`${label} → ${reason}`, [result.ok, result.reason], [false, reason]);
   check(`${label} 有可读中文提示`, typeof result.message === 'string' && result.message.length > 8, true);
 }
+const noTerm = validateEmptyRoomQuery({ date: '2026-12-01', beginSection: 5 }, { ...term, code: '' });
+check('没有学期代码 → term-unknown', [noTerm.ok, noTerm.reason], [false, 'term-unknown']);
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} 离线验收：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

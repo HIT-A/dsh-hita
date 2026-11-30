@@ -469,6 +469,7 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 | `session-expired` / `gateway-login` | 教务会话失效 / 网关未登录 |
 | `network-error` / `http-error` | 连不上 / 教务返回非 200 |
 | `parse-error` | 页面结构认不出（不是没有空教室） |
+| `term-unknown` | 还没有学期代码 / 开学日期 / 总周数 |
 | `outside-term` | 日期不在当前学期 |
 | `unknown-building` | 教学楼名对不上（会带可选楼名） |
 | `unsupported-campus` | 非本部本科 |
