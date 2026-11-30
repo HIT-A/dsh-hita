@@ -896,6 +896,43 @@ assert.ok(incompatibleDialogText.includes('请先升级 DSH'), '不兼容详情�
 assert.ok(!incompatibleDialogText.includes('plugin_manager install_bundle dsh-hita'),
   '不兼容详情不该给安装命令');
 
+/* ------------------------------- 今日页版本栏（版本显示 + 主动检查） */
+
+const { VersionCard } = client.__test;
+assert.equal(typeof VersionCard, 'function', '__test 缺少 VersionCard');
+
+const versionIdle = flat(VersionCard({
+  version: '1.2.0', update: null, busy: false, onCheck: () => { }, onOpen: () => { },
+})).join(' ');
+assert.ok(versionIdle.includes('当前版本 1.2.0'), `版本栏应显示当前版本：${versionIdle}`);
+assert.ok(versionIdle.includes('尚未检查'), '未检查时应说明');
+assert.ok(versionIdle.includes('检查更新'), '版本栏应有主动检查按钮');
+
+const versionCurrent = flat(VersionCard({
+  version: '1.2.0', update: updateBase, busy: false, onCheck: () => { }, onOpen: () => { },
+})).join(' ');
+assert.ok(versionCurrent.includes('已是最新版本'), '同版本时版本栏应显示已是最新');
+
+const versionNewer = { ...updateAvailable, latest: '1.3.0' };
+const versionAvailable = flat(VersionCard({
+  version: '1.2.0', update: versionNewer, busy: false, onCheck: () => { }, onOpen: () => { },
+})).join(' ');
+assert.ok(versionAvailable.includes('有新版本 1.3.0'), '有更新时版本栏应显示新版本');
+assert.ok(versionAvailable.includes('查看'), '有更新时版本栏应能打开详情');
+
+const versionFailed = flat(VersionCard({
+  version: '1.2.0',
+  update: { ok: false, reason: 'network-error', message: '离线' },
+  busy: false, onCheck: () => { }, onOpen: () => { },
+})).join(' ');
+assert.ok(versionFailed.includes('更新检查失败，稍后重试'), '失败时版本栏应有可读文案');
+assert.ok(versionFailed.includes('检查更新'), '失败后仍应能重新检查');
+
+const versionBusy = flat(VersionCard({
+  version: '1.2.0', update: null, busy: true, onCheck: () => { }, onOpen: () => { },
+})).join(' ');
+assert.ok(versionBusy.includes('正在检查…'), '检查中应显示进行中文案');
+
 console.log('✔ client.js 自检通过');
 console.log(`  槽位：${registrations.map((row) => row.slot).join(', ')}`);
 console.log(`  词条：zh ${zhKeys.size} / en ${enKeys.size}`);

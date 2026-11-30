@@ -161,6 +161,8 @@ const actions = createActions({ store, news: null });
 const snapshot = await actions.snapshot('2026-11-27');
 assert.equal(snapshot.state.courses.length, 1);
 assert.equal(snapshot.today.week, 13);
+const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+assert.equal(snapshot.version, pkg.version, '快照应带当前插件版本，供今日页版本栏首屏显示');
 assert.ok(snapshot.info.file.endsWith('state.json'));
 ok('快照接口');
 
