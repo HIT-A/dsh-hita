@@ -3,6 +3,31 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.3.0 — 2026-12-01
+
+新增版本更新检测（issue #13）。
+
+**新增：只读的版本更新检测**
+
+- 对比本包 `version` 与 npm registry 的 `dist-tags.latest`，给出 `hasUpdate` 与
+  `major` / `minor` / `patch` / `none` 更新幅度。
+- 新版本的 `engines.dsh` 用与 `dsh-app-boot` 一致的 semver 语义（`includePrerelease: true`）
+  判断兼容性；当前 DSH 版本从运行时 `@deepseek-ai/dsh-app-boot` 的 package.json 读取。
+- HITA 面板顶栏下加一条细横幅：有更新时显示「有新版本 x（当前 y）· 查看」，点开可看
+  版本号、发布时间、Release 链接、兼容性与 `plugin_manager install_bundle dsh-hita`。
+  可以关闭，同一版本不再提示；不弹窗、不抢焦点。新版本不兼容时写明「需要 DSH x.y」，
+  不显示安装命令，也不提供安装按钮。
+- 新增只读接口 `GET /api/hita/update-check`，`?force=1` 跳过缓存；只有 GET，
+  没有任何「执行更新」的写接口。
+- 新增 agent 工具 `hita_update_check`（无参数），返回同一份结果；描述里写明只读、
+  不会触发安装，失败返回 `ok:false` 与可读原因。
+- 缓存：成功 6 小时、失败 10 分钟（进程内，页面与工具共用同一份）；请求超时 5 秒。
+  断网 / 5xx 只影响横幅文案，不影响今日页、侧栏与工具。
+- 新增零依赖的 `lib/version.js`：semver 解析、优先级、`^` / `~` / `x` / 连字符 / `||`
+  范围与预发布匹配。
+- `scripts/check-update.mjs` 覆盖版本比较、假 registry、兼容性、缓存 / force、超时与失败文案。
+- README 与 `docs/DETAIL.md` 补数据来源、缓存策略、只读边界与失败表现。
+
 ## 1.2.0 — 2026-11-30
 
 新增：从教务读取空闲教室，并提供只读的会话接口（issue #11）。
@@ -50,20 +75,6 @@
   增加 `force=1` 路由映射与工具参数回归。
 
 **新增：本地课表文件导入（issue #8）**
-
-- 导入对话框新增「从课表文件导入」页签，支持 `.xls` / `.xlsx` / `.csv` / `.txt`。
-  可以浏览器选文件、点扫描到的路径，或直接填绝对路径。
-- 两种布局：课表网格（第一行标题、第二行星期一…星期日、每行「第1,2节」、格内
-  「课程名 / 教师[周次]周教室」，与 issue 附件模板一致），以及「课程名称 / 星期 /
-  节次 / 周次 / 教师 / 教室」清单。
-- 页签内提供四种格式的模板下载：xls/xlsx 为课表网格，csv/txt 为清单。
-- `.xls` 自己解析 OLE2 + BIFF8（SST 含 CONTINUE）、`.xlsx` 自己解析 ZIP + XML，
-  插件继续保持零第三方依赖；教务把 HTML 表格存成 `.xls` 也能读。
-- 导入走与教务/ICS 相同的 `mergeImport`：按「课名 + 星期 + 起始节」去重，
-  课程标记 `source=local`，手工课保留；导入前照常存快照。
-- 补齐全角逗号周次（`[1，3-9]周`）解析；`lib/ics.js` 与本地导入共用文件扫描。
-- `scripts/check-host.mjs` 增加 xls/xlsx/csv/txt 解析、模板下载、错误提示、
-  候选扫描与重复导入不翻倍的回归用例。
 
 ## 1.1.0 — 2026-11-29
 
