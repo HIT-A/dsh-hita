@@ -106,6 +106,64 @@ window.__ModuleLoader__.load({
   border-color: var(--dsw-alias-state-error-primary);
 }
 
+/* ------------------------------------------------------- 版本更新提示 */
+/* 只在 HITA 面板里的一条细横幅：不弹窗、不抢焦点、不打断输入。 */
+.hta-update-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 18px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+.hta-update-bar[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
+.hta-update-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hta-update-row {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  font-size: 12px;
+  align-items: baseline;
+}
+.hta-update-key {
+  flex: 0 0 82px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+}
+.hta-update-value { flex: 1 1 auto; overflow-wrap: anywhere; }
+.hta-update-value[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); font-weight: 600; }
+.hta-update-row[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
+.hta-update-code {
+  display: block;
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.hta-update-note {
+  margin-top: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.hta-update-link { color: var(--dsw-alias-brand-primary); text-decoration: none; }
+.hta-update-link:hover { text-decoration: underline; }
+
 /* ---------------------------------------------------------------- 按钮 */
 .hta-btn {
   appearance: none;
@@ -1131,6 +1189,29 @@ window.__ModuleLoader__.load({
       'label.delete': '删除',
       'label.importStatus': '导入状态',
       'label.importStatusSub': '浏览器登录一次，之后可随时联网刷新',
+      'label.updateBanner': '有新版本 {latest}（当前 {current}）',
+      'label.updateView': '查看',
+      'label.updateDismiss': '关闭提示',
+      'label.updateFailed': '更新检查失败，稍后重试',
+      'label.updateRetry': '重试',
+      'label.updateTitle': '版本更新',
+      'label.updateCurrent': '当前版本',
+      'label.updateLatest': '最新版本',
+      'label.updatePublished': '发布时间',
+      'label.updateSeverity': '更新类型',
+      'label.updateSeverityMajor': '主版本（可能有不兼容变化）',
+      'label.updateSeverityMinor': '次版本（新增功能）',
+      'label.updateSeverityPatch': '修订版本（问题修复）',
+      'label.updateCompat': '兼容性',
+      'label.updateCompatible': '与当前 DSH 兼容',
+      'label.updateIncompatible': '需要 DSH {required}',
+      'label.updateIncompatibleHint': '新版本需要 DSH {required}；当前环境不满足，请先升级 DSH。插件不会替你安装。',
+      'label.updateCompatUnknown': '无法确认当前 DSH 版本；新版本要求 DSH {required}',
+      'label.updateRelease': '查看发布说明',
+      'label.updateInstall': '手动安装（由你执行）',
+      'label.updateInstallHint': '插件不会自动安装或重启；确认后请在 plugin_manager 里执行：',
+      'label.updateReadOnly': '只读提示：这里只展示信息，不会下载或安装。',
+      'label.updateNone': '已是最新版本',
       'label.previewTitle': '确认读取结果',
       'label.previewTheory': '理论课',
       'label.previewLabs': '实验课',
@@ -1412,6 +1493,29 @@ window.__ModuleLoader__.load({
       'label.delete': 'Delete',
       'label.importStatus': 'Import status',
       'label.importStatusSub': 'Sign in once in a browser; refresh live any time after',
+      'label.updateBanner': 'Version {latest} is available (current {current})',
+      'label.updateView': 'View',
+      'label.updateDismiss': 'Dismiss',
+      'label.updateFailed': 'Update check failed, try again later',
+      'label.updateRetry': 'Retry',
+      'label.updateTitle': 'Version update',
+      'label.updateCurrent': 'Current version',
+      'label.updateLatest': 'Latest version',
+      'label.updatePublished': 'Published',
+      'label.updateSeverity': 'Update type',
+      'label.updateSeverityMajor': 'Major (possibly breaking)',
+      'label.updateSeverityMinor': 'Minor (new features)',
+      'label.updateSeverityPatch': 'Patch (fixes)',
+      'label.updateCompat': 'Compatibility',
+      'label.updateCompatible': 'Compatible with this DSH',
+      'label.updateIncompatible': 'Requires DSH {required}',
+      'label.updateIncompatibleHint': 'This version requires DSH {required}, which this environment does not meet. Update DSH first; the plugin will not install it for you.',
+      'label.updateCompatUnknown': 'Cannot determine this DSH version; new version requires DSH {required}',
+      'label.updateRelease': 'Release notes',
+      'label.updateInstall': 'Manual install (you run it)',
+      'label.updateInstallHint': 'The plugin never installs or restarts anything; run this in plugin_manager:',
+      'label.updateReadOnly': 'Read-only notice: information only, nothing is downloaded or installed.',
+      'label.updateNone': 'Already up to date',
       'label.previewTitle': 'Review what was read',
       'label.previewTheory': 'Courses',
       'label.previewLabs': 'Lab courses',
@@ -1891,6 +1995,133 @@ window.__ModuleLoader__.load({
           type: 'button', className: 'hta-btn', 'data-size': 'sm',
           onClick: onRefresh, disabled: busy,
         }, busy ? T('label.loading') : T('btn.refresh')));
+    }
+
+    /* ------------------------------------------------------- 版本更新提示 */
+
+    /** 浏览器本地记住「已经忽略的版本」；不写 state.json，也不上报。 */
+    const UPDATE_DISMISS_KEY = 'hita.update.dismissed';
+
+    function readDismissedVersion() {
+      try {
+        const value = globalThis.localStorage?.getItem(UPDATE_DISMISS_KEY);
+        return typeof value === 'string' ? value : '';
+      } catch {
+        return '';
+      }
+    }
+
+    function writeDismissedVersion(version) {
+      try {
+        globalThis.localStorage?.setItem(UPDATE_DISMISS_KEY, String(version));
+      } catch {
+        // 隐私模式禁写 localStorage 时只是下次还会提示，不影响任何数据。
+      }
+    }
+
+    /** 有更新且没被用户按版本忽略时才显示横幅；失败提示始终可见。 */
+    function shouldShowUpdate(update, dismissed) {
+      if (update === null || update === undefined) return false;
+      if (update.ok !== true) return true;
+      return update.hasUpdate === true && update.latest !== dismissed;
+    }
+
+    function severityLabel(severity) {
+      if (severity === 'major') return T('label.updateSeverityMajor');
+      if (severity === 'minor') return T('label.updateSeverityMinor');
+      if (severity === 'patch') return T('label.updateSeverityPatch');
+      return T('label.updateNone');
+    }
+
+    function publishedLabel(iso) {
+      if (typeof iso !== 'string' || iso === '') return T('label.notProvided');
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      return date.toLocaleString();
+    }
+
+    /**
+     * 面板里的一条细横幅。出现条件由 HitaPage 判断（有更新且没被忽略）；
+     * 这里只负责画，不弹窗、不抢焦点。
+     */
+    function UpdateBanner({ update, busy, onOpen, onDismiss, onRetry }) {
+      if (update === null || update === undefined) return null;
+      if (update.ok !== true) {
+        return h('div', { className: 'hta-update-bar', 'data-tone': 'warn', role: 'status' },
+          h('span', { className: 'hta-update-bar-text' }, T('label.updateFailed')),
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-size': 'sm',
+            disabled: busy, onClick: onRetry,
+          }, busy ? T('label.loading') : T('label.updateRetry')));
+      }
+      if (update.hasUpdate !== true) return null;
+      const incompatible = update.dshCompatible === false;
+      const text = T('label.updateBanner')
+        .replace('{latest}', String(update.latest ?? ''))
+        .replace('{current}', String(update.current ?? ''))
+        + (incompatible && update.requiredDsh
+          ? ` · ${T('label.updateIncompatible').replace('{required}', update.requiredDsh)}`
+          : '');
+      return h('div', { className: 'hta-update-bar', 'data-tone': incompatible ? 'warn' : 'info', role: 'status' },
+        h('span', { className: 'hta-update-bar-text' }, text),
+        h('button', {
+          type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onOpen,
+        }, T('label.updateView')),
+        h('button', {
+          type: 'button', className: 'hta-btn', 'data-variant': 'ghost', 'data-size': 'sm',
+          title: T('label.updateDismiss'), 'aria-label': T('label.updateDismiss'), onClick: onDismiss,
+        }, '×'));
+    }
+
+    /**
+     * 更新详情。只展示信息与 Release 链接，没有任何「安装」按钮 ——
+     * 安装命令只作为可复制的文字提示，真正的安装由用户去 plugin_manager 执行。
+     */
+    function UpdateDialog({ update, busy, onClose, onRetry }) {
+      const compatible = update.dshCompatible === true
+        ? T('label.updateCompatible')
+        : (update.dshCompatible === false
+          ? T('label.updateIncompatible').replace('{required}', update.requiredDsh || '?')
+          : T('label.updateCompatUnknown').replace('{required}', update.requiredDsh || '?'));
+      const row = (key, value, tone) => h('div', { key, className: 'hta-update-row' },
+        h('span', { className: 'hta-update-key' }, key),
+        h('span', { className: 'hta-update-value', 'data-tone': tone }, value));
+      return h(Modal, {
+        title: T('label.updateTitle'),
+        onClose,
+        footer: [
+          h('a', {
+            key: 'release', className: 'hta-btn', href: update.releaseUrl,
+            target: '_blank', rel: 'noreferrer',
+          }, T('label.updateRelease')),
+          h('div', { key: 'sp', style: { flex: '1 1 auto' } }),
+          h('button', {
+            key: 'retry', type: 'button', className: 'hta-btn',
+            disabled: busy, onClick: onRetry,
+          }, busy ? T('label.loading') : T('label.updateRetry')),
+          h('button', { key: 'close', type: 'button', className: 'hta-btn', onClick: onClose }, T('btn.close')),
+        ],
+      },
+        h('div', { className: 'hta-form' },
+          row(T('label.updateCurrent'), String(update.current ?? '')),
+          row(T('label.updateLatest'), String(update.latest ?? '')),
+          row(T('label.updateSeverity'), severityLabel(update.severity)),
+          row(T('label.updatePublished'), publishedLabel(update.publishedAt)),
+          row(T('label.updateCompat'), compatible,
+            update.dshCompatible === false ? 'warn' : undefined),
+          update.hasUpdate === true && update.dshCompatible !== false
+            ? h('div', { key: 'install', className: 'hta-update-row', style: { display: 'block' } },
+              h('div', { className: 'hta-update-key', style: { marginBottom: 2 } }, T('label.updateInstall')),
+              h('div', null, T('label.updateInstallHint')),
+              h('code', { className: 'hta-update-code' }, String(update.installHint ?? '')))
+            : null,
+          update.hasUpdate === true && update.dshCompatible === false
+            ? h('div', {
+              key: 'blocked', className: 'hta-update-row', style: { display: 'block' },
+              'data-tone': 'warn',
+            }, T('label.updateIncompatibleHint').replace('{required}', update.requiredDsh || '?'))
+            : null,
+          h('div', { className: 'hta-update-note' }, T('label.updateReadOnly'))));
     }
 
     /* -------------------------------------------------------------- 今日 */
@@ -4744,6 +4975,48 @@ window.__ModuleLoader__.load({
       const [previewOpen, setPreviewOpen] = useState(false);
 
       /**
+       * 版本更新：页面打开时问一次宿主（宿主自带 6 小时缓存），
+       * 有更新就在顶栏下面放一条细横幅。失败只在那条横幅里说，
+       * 不把今日页或侧栏拖红 —— 更新检查永远不是页面的主功能。
+       */
+      const [update, setUpdate] = useState(null);
+      const [updateBusy, setUpdateBusy] = useState(false);
+      const [updateOpen, setUpdateOpen] = useState(false);
+      const [updateDismissed, setUpdateDismissed] = useState(() => readDismissedVersion());
+
+      const loadUpdate = useCallback((force = false) => {
+        setUpdateBusy(true);
+        api(`/update-check${force ? '?force=1' : ''}`)
+          .then((data) => {
+            if (data !== null && typeof data === 'object') setUpdate(data);
+          })
+          .catch((problem) => {
+            // 接口异常也走同一条横幅；不要让页面报错或抛出去。
+            setUpdate({
+              ok: false,
+              reason: 'network-error',
+              message: String(problem?.message ?? problem),
+              checkedAt: new Date().toISOString(),
+              cached: false,
+            });
+          })
+          .finally(() => setUpdateBusy(false));
+      }, []);
+
+      useEffect(() => { loadUpdate(false); }, [loadUpdate]);
+
+      /** 关掉同一版本后不再提示，直到出现更新的版本。 */
+      const dismissUpdate = () => {
+        if (typeof update?.latest === 'string' && update.latest !== '') {
+          setUpdateDismissed(update.latest);
+          writeDismissedVersion(update.latest);
+        }
+        setUpdateOpen(false);
+      };
+
+      const updateVisible = shouldShowUpdate(update, updateDismissed);
+
+      /**
        * 兜底：登录流程也可能在后台读到数据（用户点了导入、关了对话框、
        * 浏览器里登录完成后才读到）。这时靠轮询 `hasPreview` 把弹窗叫出来。
        *
@@ -4793,6 +5066,13 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'hta-root' },
         h(TopBar, { tab, setTab, snapshot, onRefresh: refresh, busy }),
+        updateVisible ? h(UpdateBanner, {
+          update,
+          busy: updateBusy,
+          onOpen: () => setUpdateOpen(true),
+          onDismiss: dismissUpdate,
+          onRetry: () => loadUpdate(true),
+        }) : null,
         state.error ? h('div', {
           style: {
             padding: '6px 18px', fontSize: 11,
@@ -4891,6 +5171,13 @@ window.__ModuleLoader__.load({
             setToast(result?.message ?? T('label.loginOk'));
             hita.load();
           },
+        }) : null,
+
+        updateOpen && update?.ok === true ? h(UpdateDialog, {
+          update,
+          busy: updateBusy,
+          onClose: () => setUpdateOpen(false),
+          onRetry: () => loadUpdate(true),
         }) : null,
 
         toast ? h('div', {
@@ -4997,6 +5284,9 @@ window.__ModuleLoader__.load({
         pages: { TodayPage, WeekPage, ExamsPage, PlansPage, NewsPage },
         /** 弹层也导出：自检要能断言「改名 / 删除」按钮真的画出来了。 */
         dialogs: { TimetableDialog, PreviewDialog },
+        /** 更新横幅：自检要能断言「有更新才出现」「兼容性文案」与「没有安装按钮」。 */
+        UpdateBanner, UpdateDialog,
+        shouldShowUpdate, severityLabel,
         /** 实验课分类的中文名，自检与界面共用一份。 */
         LAB_KIND_LABELS,
       },

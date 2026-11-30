@@ -31,10 +31,76 @@
 - `hita_goals` — 目标读写，支持关键结果
 - `hita_courses` — 课程读写，以及联网从教务导入（用已保存的会话）
 - `hita_news` — 今日哈工大六栏目，可刷新、可过滤
+- `hita_update_check` — 只读查询插件是否有新版本（含兼容性、Release 链接与安装提示），不会安装
 
 装好后对智能体说「今天考试几点」「我这学期考得怎么样」「今天下午 5-6 节哪间教室空着」
 「帮我把明天下午排两小时复习」「这周学校有什么通知」，它会先取真实数据再回答，
 而不是反问你课表是什么。
+
+## 版本更新检测（只读）
+
+插件启动后不自动打扰用户，页面打开时向宿主问一次「有没有新版本」；有更新才在 HITA
+面板顶栏下面加一条细横幅，同时给会话一个只读工具。
+
+### 数据来源
+
+- **当前版本**：本包 `package.json` 的 `version`，安装后就是实际运行的版本。
+- **最新版本**：npm registry 公开元数据 `https://registry.npmjs.org/dsh-hita` 的
+  `dist-tags.latest`；发布时间取 `time[latest]`；新版本要求的 DSH 取
+  `versions[latest].engines.dsh`。只读公开数据，不发送任何本机信息。
+- **Release 链接**：由 `package.json` 的 `repository` 推出 GitHub 仓库，按
+  `releases/tag/v<版本>` 生成；仓库信息缺失时退到 npm 包页。拿不到 Release 不算检查失败。
+- **当前 DSH 版本**：读运行时 `@deepseek-ai/dsh-app-boot` 的 package.json（与
+  `unmetRequirements` 同源）；探测顺序是 `HITA_DSH_VERSION` 环境变量、Node 解析、
+  从插件目录 / `process.argv[1]` / cwd 逐级向上找 `node_modules`。找不到时
+  `dshCompatible:null`，界面写「无法确认当前 DSH 版本」，不假装兼容。
+
+### 只读边界
+
+- 不写 `state.json` 的课表/考试/成绩/计划/目标，不写快照，不下载 tarball；
+- 不调用 `plugin_manager`、不重启宿主；
+- 不注册任何「执行更新」的写接口，只有 `GET /api/hita/update-check`；
+- 安装命令只作为可复制的文字提示，安装动作始终由用户执行；
+- 新版本 `engines.dsh` 不满足当前 DSH 时，详情不显示安装命令，只提示先升级 DSH。
+
+### 缓存与失败
+
+- 进程内缓存：成功结果 6 小时，失败结果 10 分钟；页面与工具共用同一个 checker，
+  `force=1`（页面上的「重试」）绕过缓存。
+- 请求超时 5 秒。断网、registry 5xx、返回不是 JSON 都归一成
+  `{ ok:false, reason, message }`：`reason` 为 `network-error` / `http-error` /
+  `bad-response`，`message` 给人看。
+- 页面把失败显示成一条「更新检查失败，稍后重试」的细横幅；今日页、侧栏与工具都不报错，
+  工具也不会抛异常。
+- 缓存命中时不发请求；用假 registry 的请求计数可以断言（见 `scripts/check-update.mjs`）。
+
+### 接口
+
+页面：`GET /api/hita/update-check`、`GET /api/hita/update-check?force=1`。
+工具：`hita_update_check`（无参数），返回同一份结构：
+
+```jsonc
+{
+  "ok": true,
+  "current": "1.1.0",
+  "latest": "1.2.0",
+  "hasUpdate": true,
+  "severity": "minor",              // major | minor | patch | none
+  "dshCompatible": true,
+  "requiredDsh": "^0.2.1-rc.1",
+  "publishedAt": "2026-12-01T02:00:00.000Z",
+  "releaseUrl": "https://github.com/HIT-A/dsh-hita/releases/tag/v1.2.0",
+  "installHint": "plugin_manager install_bundle dsh-hita",
+  "checkedAt": "2026-12-01T02:10:00.000Z",
+  "cached": true
+}
+```
+
+`dshCompatible` 在无法确认当前 DSH 版本时为 `null`；失败结果没有 `latest` 等字段，
+但一定有 `ok:false`、`reason`、`message`、`current`、`checkedAt`。
+
+验收时可以让 registry 指向本地假服务：启动宿主前设置
+`HITA_UPDATE_REGISTRY=http://127.0.0.1:PORT`（registry 根地址，不要带包名）。
 
 ## 导入与回退
 

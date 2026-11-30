@@ -169,7 +169,7 @@ const defs = buildToolDefs(actions, () => actions.readState());
 const byName = Object.fromEntries(defs.map((definition) => [definition.name, definition]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  ['hita_courses', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule'],
+  ['hita_courses', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule', 'hita_update_check'],
   '工具目录不对',
 );
 

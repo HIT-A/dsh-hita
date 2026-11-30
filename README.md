@@ -15,7 +15,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.2.0** — 新增空闲教室只读查询（工具 + HTTP）（2026-11-30） |
+| 插件版本 | **1.3.0** — 新增版本更新检测与只读查询接口（2026-12-01） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -26,6 +26,33 @@
 
 插件版本走 semver：`major` 动数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 每个版本的变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 版本更新检测（只读）
+
+插件会拿本包 `package.json` 的 `version` 和 npm registry 上的 `dist-tags.latest` 比一下；
+有更新时只在 HITA 面板里给一条不打断的细横幅，同时开一个只读的查询接口。
+
+- **界面**：顶栏下出现「有新版本 1.2.0（当前 1.1.0）· 查看」，点开可看版本号、发布时间、
+  Release 链接、兼容性与安装命令。可以关掉；同一版本不再提示，出现更新的版本才重新提示。
+  不弹窗、不抢焦点、不打断输入。
+- **兼容性**：新版本的 `engines.dsh` 不满足当前 DSH 时，横幅与详情写明「需要 DSH x.y」，
+  详情也不再给安装命令，不会把更新做成可点击的安装按钮。
+- **只读边界**：不写 `state.json` 的业务数据、不写快照、不下载 tarball、不调用
+  `plugin_manager`、不重启。安装始终由用户执行
+  `plugin_manager install_bundle dsh-hita`，插件最多给这条命令提示。
+- **会话接口**：`hita_update_check`（无参数）返回同一份结果；查询失败返回 `ok:false`
+  与可读原因，不抛异常。工具描述里写明只读、不会触发安装。
+- **页面接口**：`GET /api/hita/update-check`，`?force=1` 跳过缓存；只注册 GET，
+  没有任何「执行更新」的写接口。
+- **数据来源**：npm registry 公开元数据（`dist-tags.latest`、`time[latest]`、
+  `versions[latest].engines.dsh`），只读公开数据，不上报本机信息；Release 链接按仓库标签
+  生成，没有仓库信息时退到 npm 包页。
+- **缓存与失败**：进程内缓存，成功结果 6 小时、失败结果 10 分钟，`force=1` 绕过；
+  请求超时 5 秒；断网 / 5xx 时页面只显示「更新检查失败，稍后重试」，不影响今日页与侧栏，
+  工具返回 `ok:false`。
+
+验收想用假 registry 时，在启动宿主前设置 `HITA_UPDATE_REGISTRY=http://127.0.0.1:PORT`
+（registry 根地址）即可；不设置就访问官方 registry。
 
 ## ⚠️ 实测范围：只有本部导入实测过
 
@@ -177,7 +204,7 @@ Cookie 会回存到 `session.json`，与现有导入一致。
 
 ## 工具
 
-`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news`
+`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check`
 
 均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法
 （`hita_empty_rooms` 是唯一的只读联网查询）。
@@ -196,6 +223,7 @@ node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
 node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与结果顺序、部分失败、缓存与 force
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
+node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
 ```
 
 `npm run check` 会把这些自检串起来跑。改了 Host 半边要重启宿主进程才生效，

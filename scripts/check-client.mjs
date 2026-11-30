@@ -805,6 +805,97 @@ const todayText = flat(pages.TodayPage({
 })).join(' ');
 assert.ok(todayText.includes('加速器物理导论'), '今日页没显示今天的考试');
 
+/* ------------------------------------------------ 版本更新横幅与详情 */
+
+/**
+ * 更新提示是只读的：有更新才出现、同一版本可忽略、兼容性不足要写清楚，
+ * 详情里只能看到说明与安装命令，不能有任何「点一下就装」的入口。
+ */
+const { UpdateBanner, UpdateDialog, shouldShowUpdate } = client.__test;
+assert.equal(typeof UpdateBanner, 'function', '__test 缺少 UpdateBanner');
+assert.equal(typeof UpdateDialog, 'function', '__test 缺少 UpdateDialog');
+assert.equal(typeof shouldShowUpdate, 'function', '__test 缺少 shouldShowUpdate');
+
+const updateBase = {
+  ok: true, current: '1.1.0', latest: '1.1.0', hasUpdate: false, severity: 'none',
+  dshCompatible: true, requiredDsh: '^0.2.1-rc.1',
+  publishedAt: '2026-12-01T02:00:00.000Z',
+  releaseUrl: 'https://github.com/HIT-A/dsh-hita/releases/tag/v1.1.0',
+  installHint: 'plugin_manager install_bundle dsh-hita',
+  checkedAt: '2026-12-01T02:10:00.000Z', cached: false,
+};
+
+// 本地 1.1.0 + registry 1.1.0：没有横幅，也不该被当成「可忽略的更新」。
+assert.equal(UpdateBanner({ update: updateBase }), null, '无更新时不应出现横幅');
+assert.equal(shouldShowUpdate(updateBase, ''), false);
+assert.equal(shouldShowUpdate(null, ''), false);
+
+const updateAvailable = {
+  ...updateBase, latest: '1.2.0', hasUpdate: true, severity: 'minor',
+  releaseUrl: 'https://github.com/HIT-A/dsh-hita/releases/tag/v1.2.0',
+};
+assert.equal(shouldShowUpdate(updateAvailable, ''), true);
+assert.equal(shouldShowUpdate(updateAvailable, '1.2.0'), false, '忽略同一版本后不再提示');
+assert.equal(shouldShowUpdate(updateAvailable, '1.1.0'), true, '出现更新的版本后重新提示');
+
+const bannerText = flat(UpdateBanner({
+  update: updateAvailable, busy: false,
+  onOpen: () => { }, onDismiss: () => { }, onRetry: () => { },
+})).join(' ');
+assert.ok(bannerText.includes('有新版本 1.2.0（当前 1.1.0）'), `横幅文案不对：${bannerText}`);
+assert.ok(bannerText.includes('查看'), '横幅应有「查看」入口');
+assert.ok(bannerText.includes('×'), '横幅应可关闭');
+
+const incompatible = { ...updateAvailable, dshCompatible: false, requiredDsh: '^9.0.0' };
+const incompatibleText = flat(UpdateBanner({
+  update: incompatible, busy: false,
+  onOpen: () => { }, onDismiss: () => { }, onRetry: () => { },
+})).join(' ');
+assert.ok(incompatibleText.includes('需要 DSH ^9.0.0'), `不兼容时横幅应写明要求：${incompatibleText}`);
+
+const failedText = flat(UpdateBanner({
+  update: { ok: false, reason: 'network-error', message: '离线', cached: false },
+  busy: false, onOpen: () => { }, onDismiss: () => { }, onRetry: () => { },
+})).join(' ');
+assert.ok(failedText.includes('更新检查失败，稍后重试'), '失败时应显示可读文案');
+assert.ok(failedText.includes('重试'), '失败时应提供重试');
+
+const updateDialogTree = UpdateDialog({
+  update: updateAvailable, busy: false,
+  onClose: () => { }, onRetry: () => { },
+});
+const anchors = [];
+(function walk(node, depth = 0) {
+  if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return; }
+  if (typeof node.type === 'function') {
+    walk(node.type({ ...node.props, children: node.children }), depth + 1);
+    return;
+  }
+  if (node.type === 'a') anchors.push(node.props ?? {});
+  walk(node.children, depth + 1);
+  walk(node.props?.children, depth + 1);
+})(updateDialogTree);
+const dialogText = flat(updateDialogTree).join(' ');
+assert.ok(dialogText.includes('版本更新'), '详情标题');
+assert.ok(dialogText.includes('1.2.0') && dialogText.includes('1.1.0'), '详情应展示当前/最新版本');
+assert.ok(dialogText.includes('2026'), '详情应展示发布时间');
+assert.ok(dialogText.includes('次版本'), '详情应展示更新幅度');
+assert.ok(anchors.some((props) => props.href === updateAvailable.releaseUrl), '详情应带 Release 链接');
+assert.ok(dialogText.includes('plugin_manager install_bundle dsh-hita'), '详情应带安装命令');
+assert.ok(dialogText.includes('不会自动安装'), '详情应明确不会自动安装');
+assert.ok(!dialogText.includes('立即更新') && !dialogText.includes('安装更新'), '详情不应出现安装按钮文案');
+
+// 不兼容：必须写清要求，而且不能给安装命令（避免把不兼容版本当成可装）。
+const incompatibleDialogText = flat(UpdateDialog({
+  update: incompatible, busy: false,
+  onClose: () => { }, onRetry: () => { },
+})).join(' ');
+assert.ok(incompatibleDialogText.includes('需要 DSH ^9.0.0'), '不兼容详情应写明 DSH 要求');
+assert.ok(incompatibleDialogText.includes('请先升级 DSH'), '不兼容详情应提示先升级 DSH');
+assert.ok(!incompatibleDialogText.includes('plugin_manager install_bundle dsh-hita'),
+  '不兼容详情不该给安装命令');
+
 console.log('✔ client.js 自检通过');
 console.log(`  槽位：${registrations.map((row) => row.slot).join(', ')}`);
 console.log(`  词条：zh ${zhKeys.size} / en ${enKeys.size}`);
