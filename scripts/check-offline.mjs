@@ -7,9 +7,14 @@
  *   3. eelab JSON → 实验课
  *   4. 合并去重 → 完整课表
  *   5. 考试 / 成绩解析
+ *   6. 空闲教室 HTML / 参数校验（只读）
  */
 import { parseTimetable, parseExams, parseScores, parseTerms } from '../lib/registrar.js';
 import { parseSjjxHtml, parseEelabJson } from '../lib/experiments.js';
+import {
+  parseBuildingRows, parseEmptyClassroomHtml, availabilityOf,
+  validateEmptyRoomQuery, timeRangeOf, EmptyRoomsParseError,
+} from '../lib/empty-rooms.js';
 
 let pass = 0;
 let fail = 0;
@@ -158,6 +163,86 @@ const terms = parseTerms(`<select name="xnxq">
 check('学期数', terms.length, 2);
 check('当前学期', terms[0].current, true);
 check('学期代码', terms[0].code, '2026-20271');
+
+/* ---------------- 7. 空闲教室 ---------------- */
+console.log('\n=== 7. 空闲教室（只读） ===');
+
+/**
+ * 构造与教务一致的 `table.dataTable`：第一列教室名，第二列人数，
+ * 其后固定 42 格 = 7 天 × 6 个两节块。
+ *
+ * 第 3 个块（下标 2）是周一的第 5,6 节 —— 正好是验收里「今天下午 5-6 节」。
+ */
+const slotCells = (overrides = {}) => Array.from({ length: 42 }, (_, i) => (
+  `<td>${overrides[i] ?? '&nbsp;'}</td>`
+)).join('');
+const emptyRoomHtml = `<table class="dataTable">
+<tr><th>教室名称</th><th>人数</th>${'<th>时段</th>'.repeat(42)}</tr>
+<tr><td>正心101</td><td>60人</td>${slotCells({ 2: '<div class="kjs_icon kjs_icon01"></div>' })}</tr>
+<tr><td>正心102</td><td>40人</td>${slotCells()}</tr>
+<tr><td>正心103</td><td></td>${slotCells({ 2: '<div class="kjs_icon kjs_icon03"></div>' })}</tr>
+</table>`;
+const roomRows = parseEmptyClassroomHtml(emptyRoomHtml);
+check('教室数', roomRows.length, 3);
+check('教室名', roomRows[0].name, '正心101');
+check('容量', roomRows[0].capacity, 60);
+check('容量缺失 → null', roomRows[2].capacity, null);
+check('占用格 → 周一 5,6 节', roomRows[0].occupied, [{ day: 1, period: 5 }, { day: 1, period: 6 }]);
+check('认不出的图标 → 未知（不当作空闲）', roomRows[2].unknown, [{ day: 1, period: 5 }, { day: 1, period: 6 }]);
+check('周一 5-6：有课 → occupied', availabilityOf(roomRows[0], 1, 5, 6), 'occupied');
+check('周一 5-6：无课 → free', availabilityOf(roomRows[1], 1, 5, 6), 'free');
+check('周一 5-6：状态未知 → unknown', availabilityOf(roomRows[2], 1, 5, 6), 'unknown');
+check('周二 5-6：周一那门课不影响', availabilityOf(roomRows[0], 2, 5, 6), 'free');
+
+// 「没有空教室」与「页面认不出」必须分开：前者是空数组，后者抛错。
+check('暂无数据 → 空数组', parseEmptyClassroomHtml(
+  '<table class="dataTable"><tr><th>教室名称</th></tr><tr><td>暂无数据</td></tr></table>',
+).length, 0);
+let parseThrew = false;
+try {
+  parseEmptyClassroomHtml('<html><body>服务异常</body></html>');
+} catch (error) {
+  parseThrew = error instanceof EmptyRoomsParseError;
+}
+check('没有表格 → 解析错误（不是空列表）', parseThrew, true);
+
+check('教学楼 JSON 数组', parseBuildingRows(JSON.stringify([{ DM: '01', MC: '正心楼' }])), [{ id: '01', name: '正心楼' }]);
+check('教学楼 content 包装', parseBuildingRows(JSON.stringify({ content: [{ DM: '02', MC: '致知楼' }] })), [{ id: '02', name: '致知楼' }]);
+parseThrew = false;
+try {
+  parseBuildingRows('<html>login</html>');
+} catch (error) {
+  parseThrew = error instanceof EmptyRoomsParseError;
+}
+check('教学楼非 JSON → 解析错误', parseThrew, true);
+
+const term = { code: '2026-20271', startDate: '2026-08-31', totalWeeks: 20, campus: 'benbu' };
+const good = validateEmptyRoomQuery({ date: '2026-12-01', beginSection: 5, endSection: 6 }, term);
+check('合法参数 → ok', good.ok, true);
+check('日期换算周次', good.query.week, 14);
+check('日期换算星期（周二）', good.query.weekday, 2);
+check('节次换算时间', good.query.timeRange, '13:45-15:30');
+check('endSection 默认等于 beginSection',
+  validateEmptyRoomQuery({ date: '2026-12-01', beginSection: 5 }, term).query.endSection, 5);
+check('时间范围函数', [timeRangeOf(1, 1), timeRangeOf(9, 10)], ['08:00-08:50', '18:30-20:15']);
+
+const badCases = [
+  ['不存在的日期', { date: '2026-02-30', beginSection: 5 }, 'bad-request'],
+  ['缺开始节', { date: '2026-12-01' }, 'bad-request'],
+  ['开始节越界', { date: '2026-12-01', beginSection: 13 }, 'bad-request'],
+  ['结束节早于开始节', { date: '2026-12-01', beginSection: 6, endSection: 5 }, 'bad-request'],
+  ['不认识的校区', { date: '2026-12-01', beginSection: 5, campus: '火星' }, 'bad-request'],
+  ['深圳校区不支持', { date: '2026-12-01', beginSection: 5, campus: 'shenzhen' }, 'unsupported-campus'],
+  ['本部研究生不支持', { date: '2026-12-01', beginSection: 5, campus: 'benbu-grad' }, 'unsupported-campus'],
+  ['日期不在学期内', { date: '2027-06-01', beginSection: 5 }, 'outside-term'],
+];
+for (const [label, args, reason] of badCases) {
+  const result = validateEmptyRoomQuery(args, term);
+  check(`${label} → ${reason}`, [result.ok, result.reason], [false, reason]);
+  check(`${label} 有可读中文提示`, typeof result.message === 'string' && result.message.length > 8, true);
+}
+const noTerm = validateEmptyRoomQuery({ date: '2026-12-01', beginSection: 5 }, { ...term, code: '' });
+check('没有学期代码 → term-unknown', [noTerm.ok, noTerm.reason], [false, 'term-unknown']);
 
 console.log(`\n${fail === 0 ? '✓' : '✗'} 离线验收：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

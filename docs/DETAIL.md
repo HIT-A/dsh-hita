@@ -21,18 +21,20 @@
 
 ## 给智能体的能力
 
-七个工具，与页面用同一份数据、同一套周次与节次算法：
+八个工具，与页面用同一份数据、同一套周次与节次算法：
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
+- `hita_empty_rooms` — 某天某几节的空闲教室（**只读**，需要教务会话，目前只支持本部本科）
 - `hita_exams` — 考试与成绩的读写（新增考试会自动算它占第几节）
 - `hita_plans` — 计划读写（list / add / update / toggle / delete）
 - `hita_goals` — 目标读写，支持关键结果
 - `hita_courses` — 课程读写，以及联网从教务导入（用已保存的会话）
 - `hita_news` — 今日哈工大六栏目，可刷新、可过滤
 
-装好后对智能体说「今天考试几点」「我这学期考得怎么样」「帮我把明天下午排两小时复习」
-「这周学校有什么通知」，它会先取真实数据再回答，而不是反问你课表是什么。
+装好后对智能体说「今天考试几点」「我这学期考得怎么样」「今天下午 5-6 节哪间教室空着」
+「帮我把明天下午排两小时复习」「这周学校有什么通知」，它会先取真实数据再回答，
+而不是反问你课表是什么。
 
 ## 导入与回退
 
@@ -393,6 +395,94 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 `GET /import/template?format=xls|xlsx|csv|txt`（模板下载）。上传走 base64，请求体上限
 12 MB；本地路径入口与 ICS 一样只读用户指定的文件。
 
+### 空闲教室（只读）
+
+给定日期 + 节次区间（可选教学楼），从本部旧版教务读回该时段没有课安排的教室；
+只读开放给 agent 工具与 HTTP，不写任何教务数据。
+
+**数据来源（真实页面路径）**
+
+本部旧版教务的教室查询在 `/kjscx/` 下，不是课表的 `/kbcx/`：
+
+| 请求 | 用途 | 参数 |
+|---|---|---|
+| `POST /kjscx/queryJxlListBySjid?sf_request_type=ajax` | 教学楼列表 | `id=1` / `id=2`（两个校区片区）；JSON 数组，`DM` 代码 / `MC` 名称 |
+| `POST /kjscx/queryKjs` | 某学期某周的空教室表 | `pageXnxq` 学期、`pageZc1` / `pageZc2` 起止周、`pageXiaoqu` 留空、`pageLhdm` 教学楼代码、`pageCddm` 留空 |
+
+路径与参数照 HIT-A/HITA_Android 的 `BenbuEASWebSource` / `BenbuClassroomParser`
+和 HIT-A/HITA_NEXT 的 `EmptyClassroomService`，不是文档里的猜测。请求复用
+`lib/http.js` 的 Jar + request 与 `session.json` 里的会话，不另起登录。
+
+**日期与节次怎么换算**
+
+- `validateEmptyRoomQuery` 把 `date` 与 `state.term` 对齐：学期起始周 + 总周数 → 第几周，
+  日期本身 → 星期几；不在当前学期就报 `outside-term`，不拿别的周的数据凑。
+- 节次到时刻只用 `SECTION_TIMES`，例如 5-6 节 → 13:45-15:30，不在各校区各写一份。
+- 教务按「周 + 教学楼」返回整周的空教室表，插件再用星期 + 节次从 42 格里筛。
+
+**空教室表怎么读**
+
+`table.dataTable`，第一列教室名，其后可能有若干元信息列（人数），固定 42 个时段格
+= 7 天 × 6 个两节块：
+
+- `kjs_icon01` → 占用；
+- `kjs_icon02` / 空白 / 「空闲」→ 空闲；
+- 认不出的图标或文字 → **未知**，这间教室不会出现在结果里（并在 `warnings` 里计数），
+  不能把可能占用的教室说成空着；
+- 容量只认独立的数字 / 「N 人」格，读不到就是 `null`，不猜；
+- 页面没有 `dataTable`、行结构错位、`暂无数据` 分别处理：「暂无数据」是真空数组，
+  其余是 `parse-error`，不会静默变成「没有空教室」。
+
+**接口与返回**
+
+```
+GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=正心楼
+```
+
+只注册 GET，不注册 POST/PUT/DELETE。工具 `hita_empty_rooms` 用同一套参数
+（`beginSection` / `endSection`）与同一份 `actions.emptyRooms`，返回结构一致：
+
+```jsonc
+{
+  "ok": true, "date": "2026-12-01", "beginSection": 5, "endSection": 6,
+  "timeRange": "13:45-15:30",
+  "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
+  "count": 1, "source": "jwts", "fetchedAt": "2026-12-01T05:30:00.000Z"
+}
+```
+
+HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:false` + `reason`。
+
+**只读边界**
+
+- 不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；
+- 结果只放在进程内 60 秒 TTL 缓存，不落盘；
+- 唯一会写文件的是网关轮换后的会话 Cookie（`session.json`），与现有导入一致；
+- 没有注册任何「空教室课表」或写接口，也没有针对空教室的 `store.update` / 快照调用。
+
+**失败原因**
+
+| reason | 含义 |
+|---|---|
+| `bad-request` | 日期/节次/校区参数非法（HTTP 400） |
+| `no-cookie` | 没有教务会话 |
+| `session-expired` / `gateway-login` | 教务会话失效 / 网关未登录 |
+| `network-error` / `http-error` | 连不上 / 教务返回非 200 |
+| `parse-error` | 页面结构认不出（不是没有空教室） |
+| `term-unknown` | 还没有学期代码 / 开学日期 / 总周数 |
+| `outside-term` | 日期不在当前学期 |
+| `unknown-building` | 教学楼名对不上（会带可选楼名） |
+| `unsupported-campus` | 非本部本科 |
+| `campus-mismatch` | 保存的会话属于别的校区 |
+
+**实测范围**
+
+只在本部本科的链路上实现，其它校区明确返回 `unsupported-campus`。当前环境里能拿到的
+本部会话已过期（真实教务返回 401 / `页面过期`），因此**还没有用有效会话做过线上比对**；
+已用构造的教务 HTML 与本地假教务覆盖解析、参数、筛选、缓存与失败原因，仍需要一次
+有效会话按「3 个时段 × 2 个教学楼」核对。真实会话失效时返回 `session-expired`、
+不会退化成空数组，这一点已用真实端点验证。
+
 ### 回退
 
 每次导入**前**自动存一份快照（`~/.dsh/<profile>/hita/snapshots/`，保留最近 8 份）。
@@ -447,3 +537,6 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 - 「今日」页的计划是**当天**（按日期）与**每周几**（按重复）两类计划的并集。
 - 联网导入要一个能跑起来的 Edge 或 Chrome；只用独立临时 profile，不碰你日常浏览器的会话。
 - 教务里还没出分的课程不会进成绩表，不会去猜一个绩点。
+- **空闲教室只支持本部本科**，且日期必须落在 `state.term` 的开学日与总周数之内；学期信息
+  不准时先改学期设置或重新导入。不传 `building` 时会逐个教学楼查询（一次请求可能变成
+  十几次），但有 60 秒进程内缓存。容量读不到就是 `null`，页面里认不出的时段状态会被排除。
