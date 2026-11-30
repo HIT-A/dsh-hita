@@ -15,7 +15,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.1.0** — 新增本地课表文件导入（xls / xlsx / csv / txt）（2026-11-29） |
+| 插件版本 | **1.2.0** — 新增空闲教室只读查询（工具 + HTTP）（2026-11-30） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -35,6 +35,9 @@
 > 会话判据、数据接口、作息表都独立建模），但**没有在真实教务上实测**，只在本地假教务
 > 与解析样例上验证过流程与解析。用这三条链路导入时，请把结果当作待验证：
 > 可能出现拿不到数据、字段错位或课表对不上的情况。
+>
+> **空闲教室也只实测本部本科**；本部研究生、深圳、威海会明确返回 `unsupported-campus`，
+> 不会用空列表假装查到了。
 >
 > 本地直接手改课表、手动录考试与成绩、计划、目标、资讯这几块不受影响，四个校区都能用。
 
@@ -104,11 +107,60 @@ npm run check        # 自检，不需要联网
 **教务登录状态**有两档：开页面时给**本地判断**（看 `session.json` 在不在、存了多久），
 点「联网确认」才真发一次请求问教务。页面会标出当前结论来自哪一档。
 
+## 空闲教室（只读）
+
+教务的「空闲教室查询」也接进来了，只读：给定日期 + 节次区间（可选教学楼），
+从本部旧版教务读回该时段没有课安排的教室。
+
+**数据来源**：本部旧版教务 `/kjscx/queryJxlListBySjid`（教学楼列表）与
+`/kjscx/queryKjs`（某学期某周的空教室表）。复用浏览器登录得到的 Cookie 与
+`lib/http.js`，不另起登录；教务那张表是 7 天 × 6 个两节块，插件按日期换算出星期，
+再用 `SECTION_TIMES` 把节次换成时刻。路径是 `/kjscx/`（教室查询），不是课表的 `/kbcx/`。
+
+**HTTP**（只注册 GET，没有 POST/PUT/DELETE 变体）：
+
+```
+GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=正心楼
+```
+
+**agent 工具** `hita_empty_rooms`：`date`（必填，yyyy-mm-dd）、`beginSection`（必填，1-12）、
+`endSection`（可选，默认等于 beginSection）、`campus`（可选，默认当前学期校区）、
+`building`（可选，教务里的教学楼全名；不传查全部教学楼）。工具描述里写明只读与需要会话。
+
+返回（工具与 HTTP 同一结构）：
+
+```jsonc
+{
+  "ok": true,
+  "date": "2026-12-01",
+  "beginSection": 5,
+  "endSection": 6,
+  "timeRange": "13:45-15:30",
+  "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
+  "count": 1,
+  "source": "jwts",
+  "fetchedAt": "2026-12-01T05:30:00.000Z"
+}
+```
+
+容量读不到就是 `null`，不猜；页面里认不出的时段状态会排除该教室并放进 `warnings`，
+不会把可能占用的教室说成空闲。
+
+**只读边界**：不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；查询结果只放
+60 秒的进程内缓存，不落盘。只有网关轮换后的会话 Cookie 会回存到 `session.json`，与现有导入一致。
+
+**错误要能分清**：参数非法（日期/节次/不认识的校区）返回 HTTP 400 与 `bad-request`；
+没有会话是 `no-cookie`，会话失效是 `session-expired` / `gateway-login`，连不上是
+`network-error`，页面认不出是 `parse-error`，不在当前学期是 `outside-term`，
+教学楼找不到是 `unknown-building`。这些都不会返回空列表。其它校区明确
+`unsupported-campus`。
+
 ## 工具
 
-`hita_overview` · `hita_schedule` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news`
+`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news`
 
-均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法。
+均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法
+（`hita_empty_rooms` 是唯一的只读联网查询）。
 `hita_courses` 的 `import` 动作就是上面那条联网导入链路，`campus` 参数取
 `benbu`（本部本科）/ `benbu-grad`（本部研究生）/ `shenzhen` / `weihai`。
 
@@ -122,6 +174,7 @@ node scripts/build-client.mjs
 node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、五个页面能画出内容
 node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、xls/xlsx/csv/txt 导入、导入去重
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
+node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、参数/失败原因、只读
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 ```
 

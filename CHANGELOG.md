@@ -3,6 +3,32 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.2.0 — 2026-11-30
+
+新增：从教务读取空闲教室，并提供只读的会话接口（issue #11）。
+
+- 新工具 `hita_empty_rooms`：`date` + `beginSection`（可选 `endSection` / `campus` / `building`），
+  返回该时段没有课安排的教室（名称 / 教学楼 / 教室 / 容量），以及 `timeRange`、`count`、
+  `source`、`fetchedAt`。
+- 新只读 HTTP 接口 `GET /api/hita/empty-rooms?date=&begin=&end=&campus=&building=`；
+  只注册 GET，参数非法回 400，结构与会话工具一致。
+- 数据来源是本部旧版教务的 `/kjscx/queryJxlListBySjid`（教学楼）与 `/kjscx/queryKjs`
+  （某学期某周空教室表），复用 `lib/http.js` 与已保存的教务会话；日期先换算成教学周与
+  星期，节次到时刻只用 `SECTION_TIMES`。
+- 解析 `table.dataTable` 的 42 个时段格（7 天 × 6 个两节块）：`kjs_icon01` 占用、
+  `kjs_icon02` / 空白空闲；认不出的状态算未知并排除，不把可能占用的教室说成空闲。
+  容量读不到就是 `null`；「暂无数据」是空数组，页面认不出是 `parse-error`。
+- 只读边界：不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；结果只放
+  60 秒进程内缓存，不落盘。只有网关轮换后的会话 Cookie 会回存 `session.json`。
+- 没有会话报 `no-cookie`，会话失效报 `session-expired` / `gateway-login`，连不上报
+  `network-error`，页面认不出报 `parse-error`，不会静默返回空列表。非本部本科明确
+  `unsupported-campus`。
+- 自检：`scripts/check-offline.mjs` 增加空教室 HTML / 参数用例；
+  `scripts/check-empty-rooms.mjs` 用本地假教务跑请求参数、星期/节次筛选、缓存与失败原因；
+  `scripts/check-host.mjs` 增加工具/路由回归与 `state.json` 不被改写的断言。
+- 说明：当前环境里的本部会话已过期，真实教务只验证了「会话失效 → session-expired」；
+  有效会话下的线上比对（3 个时段 × 2 个教学楼）仍需补做。
+
 ## 未发布
 
 新增：本地课表文件导入（issue #8）。

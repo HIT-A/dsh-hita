@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile, mkdir, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 const sandbox = await mkdtemp(join(tmpdir(), 'hita-selftest-'));
 process.env.DSH_PROFILE_DIR = sandbox;
@@ -23,7 +24,7 @@ const {
 } = await import('../lib/schedule.js');
 const { parseTodayList, parseNewsList } = await import('../lib/news.js');
 const { mergeImport } = await import('../lib/import-hita.js');
-const { createActions } = await import('../lib/routes.js');
+const { createActions, registerRoutes } = await import('../lib/routes.js');
 const { buildToolDefs } = await import('../lib/tools.js');
 const { unfold, parseIcsDate, importIcs, listIcsCandidates } = await import('../lib/ics.js');
 const { importTimetableFile, buildTemplate, listLocalCandidates } = await import('../lib/local-import.js');
@@ -168,12 +169,14 @@ const defs = buildToolDefs(actions, () => actions.readState());
 const byName = Object.fromEntries(defs.map((definition) => [definition.name, definition]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  ['hita_courses', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule'],
+  ['hita_courses', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule'],
   '工具目录不对',
 );
 
 const overview = await byName.hita_overview.execute({}, {});
-assert.ok(overview.text.includes('第 13 周'), '总览应写明第几周');
+// 总览用的是真实今天，不能写死周次（换一天跑就会失败）。
+const todayWeek = weekOf(state.term, ymd());
+assert.ok(overview.text.includes(`第 ${todayWeek} 周`), '总览应写明第几周');
 assert.ok(overview.text.includes('等离子体物理') || overview.text.includes('今天的课'), '总览应有课程区块');
 ok('工具 hita_overview', `${overview.text.length} 字符`);
 
@@ -181,6 +184,89 @@ const schedule = await byName.hita_schedule.execute({ week: 1 }, {});
 assert.ok(schedule.text.includes('等离子体物理'), '第 1 周应含那门课');
 assert.equal(schedule.data.days.length, 7);
 ok('工具 hita_schedule', '第 1 周');
+
+/* ------------------------------------------------------ 空闲教室（只读） */
+
+{
+  const savedHome = process.env.HOME ?? process.env.USERPROFILE;
+  process.env.HOME = sandbox;
+  process.env.USERPROFILE = sandbox;
+  try {
+    // 没有会话：必须明确说 no-cookie，不能返回空列表。
+    const noSession = await byName.hita_empty_rooms.execute(
+      { date: '2026-12-01', beginSection: 5, endSection: 6 },
+      {},
+    );
+    assert.equal(noSession.data.ok, false, '没有会话时不能报成功');
+    assert.equal(noSession.data.reason, 'no-cookie', `应报 no-cookie，实际 ${noSession.data.reason}`);
+    assert.ok(noSession.text.length > 8, '失败也要有可读文本');
+    ok('工具 hita_empty_rooms · 无会话', noSession.data.reason);
+
+    // 非法参数：日期/节次错都是 bad-request，不会被当成「没有空教室」。
+    const badDate = await byName.hita_empty_rooms.execute({ date: '2026-02-30', beginSection: 5 }, {});
+    assert.equal(badDate.data.reason, 'bad-request');
+    const badSection = await byName.hita_empty_rooms.execute({ date: '2026-12-01', beginSection: 13 }, {});
+    assert.equal(badSection.data.reason, 'bad-request');
+    ok('工具 hita_empty_rooms · 非法参数', 'bad-request');
+
+    // 其它校区：明确 unsupported-campus。
+    const unsupported = await byName.hita_empty_rooms.execute(
+      { date: '2026-12-01', beginSection: 5, campus: 'shenzhen' },
+      {},
+    );
+    assert.equal(unsupported.data.reason, 'unsupported-campus');
+    assert.ok(unsupported.data.message.includes('只支持本部本科'));
+    ok('工具 hita_empty_rooms · 其它校区', unsupported.data.reason);
+
+    // HTTP 路由：GET 可用；只读；非法参数 400；没有 POST 变体。
+    const registered = [];
+    registerRoutes({
+      webServer: {
+        register: (definition) => {
+          registered.push(definition);
+          return () => { };
+        },
+      },
+    }, { actions });
+    assert.equal(registered.length, 1, '只注册一条 prefix 路由');
+    const routeHandler = registered[0].handler;
+    const callRoute = async (method, target) => {
+      const req = Readable.from([]);
+      req.method = method;
+      req.url = target;
+      let status = 0;
+      let body = '';
+      const res = {
+        writeHead: (code) => { status = code; },
+        end: (chunk) => { if (chunk !== undefined) body += String(chunk); },
+      };
+      await routeHandler(req, res);
+      return { status, json: body === '' ? null : JSON.parse(body) };
+    };
+
+    const stateFile = join(sandbox, 'hita', 'state.json');
+    const before = await readFile(stateFile, 'utf8');
+    const routeNoSession = await callRoute(
+      'GET',
+      '/api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu',
+    );
+    assert.equal(routeNoSession.status, 200, '会话问题不是参数错，回 200');
+    assert.equal(routeNoSession.json.ok, false);
+    assert.equal(routeNoSession.json.reason, 'no-cookie');
+    const after = await readFile(stateFile, 'utf8');
+    assert.equal(after, before, '只读查询不能改 state.json');
+    ok('GET /api/hita/empty-rooms · 只读', 'state.json 未变化');
+
+    const routeBad = await callRoute('GET', '/api/hita/empty-rooms?date=2026-02-30&begin=5');
+    assert.equal(routeBad.status, 400, '非法参数应回 400');
+    assert.equal(routeBad.json.reason, 'bad-request');
+    const routePost = await callRoute('POST', '/api/hita/empty-rooms?date=2026-12-01&begin=5');
+    assert.equal(routePost.status, 404, '没有 POST 变体');
+    ok('空闲教室路由 · 非法参数 400 / 仅 GET');
+  } finally {
+    if (savedHome !== undefined) { process.env.HOME = savedHome; process.env.USERPROFILE = savedHome; }
+  }
+}
 
 // 写计划：写完必须能读回，且读回的是同一 id。
 const added = await byName.hita_plans.execute({
@@ -270,7 +356,7 @@ assert.equal(gridDay.data.exams.length, 1, '单日视图应带 1 场考试');
 assert.equal(gridDay.data.exams[0].beginSection, 3, '单日考试应带节次');
 ok('考试进课表视图');
 
-const weekWithExam = await byName.hita_schedule.execute({ week: 13 }, {});
+const weekWithExam = await byName.hita_schedule.execute({ week: weekOf(state.term, examToday) }, {});
 assert.ok(weekWithExam.text.includes('🎯'), '周视图应把考试标出来');
 assert.ok(weekWithExam.text.includes('加速器物理导论'), '周视图应含考试科目名');
 ok('考试进周视图');
