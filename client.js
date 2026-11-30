@@ -1212,6 +1212,12 @@ window.__ModuleLoader__.load({
       'label.updateInstallHint': '插件不会自动安装或重启；确认后请在 plugin_manager 里执行：',
       'label.updateReadOnly': '只读提示：这里只展示信息，不会下载或安装。',
       'label.updateNone': '已是最新版本',
+      'label.versionTitle': '版本',
+      'label.versionSub': '当前版本 {version}',
+      'label.updateCheck': '检查更新',
+      'label.updateChecking': '正在检查…',
+      'label.updateNotChecked': '尚未检查',
+      'label.updateAvailableShort': '有新版本 {latest}',
       'label.previewTitle': '确认读取结果',
       'label.previewTheory': '理论课',
       'label.previewLabs': '实验课',
@@ -1516,6 +1522,12 @@ window.__ModuleLoader__.load({
       'label.updateInstallHint': 'The plugin never installs or restarts anything; run this in plugin_manager:',
       'label.updateReadOnly': 'Read-only notice: information only, nothing is downloaded or installed.',
       'label.updateNone': 'Already up to date',
+      'label.versionTitle': 'Version',
+      'label.versionSub': 'Current version {version}',
+      'label.updateCheck': 'Check for updates',
+      'label.updateChecking': 'Checking…',
+      'label.updateNotChecked': 'Not checked yet',
+      'label.updateAvailableShort': 'Version {latest} is available',
       'label.previewTitle': 'Review what was read',
       'label.previewTheory': 'Courses',
       'label.previewLabs': 'Lab courses',
@@ -2124,6 +2136,52 @@ window.__ModuleLoader__.load({
           h('div', { className: 'hta-update-note' }, T('label.updateReadOnly'))));
     }
 
+    /**
+     * 今日页「导入状态」下面的版本栏：当前版本 + 主动检查按钮。
+     *
+     * 这里不复制检查逻辑，只读 HitaPage 已经拿到的那份 update 结果，
+     * 按钮触发的是同一条 `force=1` 路径；因此横幅、详情与这一栏永远同步。
+     */
+    function VersionCard({ version, update, busy, onCheck, onOpen }) {
+      const current = typeof version === 'string' && version !== ''
+        ? version
+        : (typeof update?.current === 'string' ? update.current : '');
+      let status = T('label.updateNotChecked');
+      let tone;
+      if (busy) {
+        status = T('label.updateChecking');
+      } else if (update !== null && update !== undefined) {
+        if (update.ok !== true) {
+          status = T('label.updateFailed');
+          tone = 'warn';
+        } else if (update.hasUpdate === true) {
+          status = T('label.updateAvailableShort').replace('{latest}', String(update.latest ?? ''));
+          tone = 'warn';
+        } else {
+          status = T('label.updateNone');
+        }
+      }
+      const hasUpdate = update?.ok === true && update.hasUpdate === true;
+      const incompatible = hasUpdate && update.dshCompatible === false;
+      return h(Card, {
+        title: T('label.versionTitle'),
+        sub: T('label.versionSub').replace('{version}', current || '—'),
+        actions: h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          hasUpdate ? h('button', {
+            type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onOpen,
+          }, T('label.updateView')) : null,
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-variant': hasUpdate ? 'primary' : undefined,
+            'data-size': 'sm', disabled: busy, onClick: onCheck,
+          }, T('label.updateCheck'))),
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h(Chip, { tone }, status),
+          incompatible
+            ? h('span', { className: 'hta-row-meta' }, T('label.updateIncompatible').replace('{required}', update.requiredDsh || '?'))
+            : null));
+    }
+
     /* -------------------------------------------------------------- 今日 */
 
     /** 一行课程：时间 / 色条 / 名称 / 元信息。 */
@@ -2203,7 +2261,7 @@ window.__ModuleLoader__.load({
         }));
     }
 
-    function TodayPage({ snapshot, onEdit, onPreviewReady }) {
+    function TodayPage({ snapshot, onEdit, onPreviewReady, update, updateBusy, onCheckUpdate, onOpenUpdate }) {
       const today = snapshot.today;
       const state = snapshot.state;
       const [clock, setClock] = useState(today.clock);
@@ -2389,8 +2447,16 @@ window.__ModuleLoader__.load({
         onPreviewReady: onPreviewReady,
       }));
 
+      const versionCard = h(VersionCard, {
+        version: snapshot.version,
+        update,
+        busy: updateBusy,
+        onCheck: onCheckUpdate,
+        onOpen: onOpenUpdate,
+      });
+
       const left = h('div', { className: 'hta-grid', style: { gap: 14 } }, courseCard, planCard, weekCard);
-      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, goalsCard, examCard, importCard);
+      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, goalsCard, examCard, importCard, versionCard);
 
       return h('div', { className: 'hta-scroll' },
         hero,
@@ -5081,7 +5147,15 @@ window.__ModuleLoader__.load({
           },
         }, `${T('label.errPrefix')}: ${state.error}`) : null,
 
-        tab === 'today' ? h(TodayPage, { snapshot, onEdit: setDraft, onPreviewReady: () => setPreviewOpen(true) }) : null,
+        tab === 'today' ? h(TodayPage, {
+          snapshot,
+          onEdit: setDraft,
+          onPreviewReady: () => setPreviewOpen(true),
+          update,
+          updateBusy,
+          onCheckUpdate: () => loadUpdate(true),
+          onOpenUpdate: () => setUpdateOpen(true),
+        }) : null,
         tab === 'week' ? h(WeekPage, { snapshot, onEdit: setDraft }) : null,
         tab === 'exams' ? h(ExamsPage, { snapshot, onEdit: setDraft }) : null,
         tab === 'plans' ? h(PlansPage, { snapshot, onEdit: setDraft }) : null,
@@ -5285,7 +5359,7 @@ window.__ModuleLoader__.load({
         /** 弹层也导出：自检要能断言「改名 / 删除」按钮真的画出来了。 */
         dialogs: { TimetableDialog, PreviewDialog },
         /** 更新横幅：自检要能断言「有更新才出现」「兼容性文案」与「没有安装按钮」。 */
-        UpdateBanner, UpdateDialog,
+        UpdateBanner, UpdateDialog, VersionCard,
         shouldShowUpdate, severityLabel,
         /** 实验课分类的中文名，自检与界面共用一份。 */
         LAB_KIND_LABELS,
