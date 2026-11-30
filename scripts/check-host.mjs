@@ -192,6 +192,12 @@ ok('工具 hita_schedule', '第 1 周');
   process.env.HOME = sandbox;
   process.env.USERPROFILE = sandbox;
   try {
+    assert.equal(
+      byName.hita_empty_rooms.parameters.properties.force?.type,
+      'boolean',
+      '工具应暴露可选 force 参数',
+    );
+
     // 没有会话：必须明确说 no-cookie，不能返回空列表。
     const noSession = await byName.hita_empty_rooms.execute(
       { date: '2026-12-01', beginSection: 5, endSection: 6 },
@@ -263,6 +269,31 @@ ok('工具 hita_schedule', '第 1 周');
     const routePost = await callRoute('POST', '/api/hita/empty-rooms?date=2026-12-01&begin=5');
     assert.equal(routePost.status, 404, '没有 POST 变体');
     ok('空闲教室路由 · 非法参数 400 / 仅 GET');
+
+    // force=1 由 HTTP 层映射成 force:true，再原样交给动作层。
+    let forceHandler = null;
+    registerRoutes({
+      webServer: {
+        register: (definition) => {
+          forceHandler = definition.handler;
+          return () => { };
+        },
+      },
+    }, {
+      actions: {
+        emptyRooms: async (args = {}) => ({ ok: true, args }),
+      },
+    });
+    const forceReq = Readable.from([]);
+    forceReq.method = 'GET';
+    forceReq.url = '/api/hita/empty-rooms?date=2026-12-01&begin=5&force=1';
+    let forceBody = '';
+    await forceHandler(forceReq, {
+      writeHead: () => { },
+      end: (chunk) => { if (chunk !== undefined) forceBody += String(chunk); },
+    });
+    assert.equal(JSON.parse(forceBody).args.force, true, 'force=1 应映射成 force:true');
+    ok('GET /api/hita/empty-rooms?force=1', 'force 透传');
   } finally {
     if (savedHome !== undefined) { process.env.HOME = savedHome; process.env.USERPROFILE = savedHome; }
   }

@@ -400,6 +400,17 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 给定日期 + 节次区间（可选教学楼），从本部旧版教务读回该时段没有课安排的教室；
 只读开放给 agent 工具与 HTTP，不写任何教务数据。
 
+**并发查楼与性能**
+
+- 先取教学楼列表，再按 `BUILDING_CONCURRENCY`（4）并发请求 `queryKjs`。单栋实测约 4.4 s，
+  8 栋分两波约 9 s（原来逐栋串行是 36.9 s）；只看一栋时耗时不变。
+- 并发结果按**教学楼顺序**收集（不是完成先后），最后统一按「楼名 + 教室」排序，
+  同一查询连续跑 `rooms` 顺序一致。
+- 单栋失败不整体失败：成功楼照常返回，失败楼进 `warnings` 与 `failedBuildings`
+  （`building` / `reason` / `message`），`ok` 仍为 `true`；只有**全部**教学楼失败才整体
+  `ok:false`（`reason` 取第一条失败原因，并带回全部 `failedBuildings`）。
+- 并发度是常量，调大前先在真实教务上确认网关不会限流。
+
 **数据来源（真实页面路径）**
 
 本部旧版教务的教室查询在 `/kjscx/` 下，不是课表的 `/kbcx/`：
@@ -437,26 +448,35 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 
 ```
 GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=正心楼
+GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&force=1
 ```
 
-只注册 GET，不注册 POST/PUT/DELETE。工具 `hita_empty_rooms` 用同一套参数
-（`beginSection` / `endSection`）与同一份 `actions.emptyRooms`，返回结构一致：
+只注册 GET，不注册 POST/PUT/DELETE。`force=1` 只绕过本地缓存、真实向教务请求一次，
+仍是只读查询。工具 `hita_empty_rooms` 用同一套参数（`beginSection` / `endSection`，
+可选 `force`，默认 false）与同一份 `actions.emptyRooms`，返回结构一致：
 
 ```jsonc
 {
   "ok": true, "date": "2026-12-01", "beginSection": 5, "endSection": 6,
   "timeRange": "13:45-15:30",
   "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
-  "count": 1, "source": "jwts", "fetchedAt": "2026-12-01T05:30:00.000Z"
+  "count": 1, "source": "jwts", "fetchedAt": "2026-12-01T05:30:00.000Z",
+  "checkedAt": "2026-12-01T05:30:00.000Z", "cached": false
 }
 ```
+
+`checkedAt` 是数据首次抓取时间（缓存命中时不变），`cached` 表示本次是否来自进程内缓存；
+`fetchedAt` 为兼容保留，与 `checkedAt` 同值。部分失败时还会带
+`failedBuildings: [{ building, reason, message }]` 与对应的 `warnings` 文本。
 
 HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:false` + `reason`。
 
 **只读边界**
 
 - 不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；
-- 结果只放在进程内 60 秒 TTL 缓存，不落盘；
+- 结果只放在进程内 TTL 缓存（单栋 / 指定教学楼 60 秒，全部教学楼 10 分钟），不落盘；
+- 只缓存全部教学楼都成功的完整结果；部分失败不缓存，下一次查询会重试失败的楼；
+- `force:true` / `force=1` 跳过缓存读并真实请求一次，不改变只读语义；
 - 唯一会写文件的是网关轮换后的会话 Cookie（`session.json`），与现有导入一致；
 - 没有注册任何「空教室课表」或写接口，也没有针对空教室的 `store.update` / 快照调用。
 
@@ -479,9 +499,9 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 
 只在本部本科的链路上实现，其它校区明确返回 `unsupported-campus`。当前环境里能拿到的
 本部会话已过期（真实教务返回 401 / `页面过期`），因此**还没有用有效会话做过线上比对**；
-已用构造的教务 HTML 与本地假教务覆盖解析、参数、筛选、缓存与失败原因，仍需要一次
-有效会话按「3 个时段 × 2 个教学楼」核对。真实会话失效时返回 `session-expired`、
-不会退化成空数组，这一点已用真实端点验证。
+已用构造的教务 HTML 与本地假教务覆盖解析、参数、筛选、并发上限与结果顺序、部分失败、
+缓存 / `force` 与失败原因，仍需要一次有效会话按「3 个时段 × 2 个教学楼」核对。
+真实会话失效时返回 `session-expired`、不会退化成空数组，这一点已用真实端点验证。
 
 ### 回退
 
@@ -538,5 +558,6 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 - 联网导入要一个能跑起来的 Edge 或 Chrome；只用独立临时 profile，不碰你日常浏览器的会话。
 - 教务里还没出分的课程不会进成绩表，不会去猜一个绩点。
 - **空闲教室只支持本部本科**，且日期必须落在 `state.term` 的开学日与总周数之内；学期信息
-  不准时先改学期设置或重新导入。不传 `building` 时会逐个教学楼查询（一次请求可能变成
-  十几次），但有 60 秒进程内缓存。容量读不到就是 `null`，页面里认不出的时段状态会被排除。
+  不准时先改学期设置或重新导入。不传 `building` 时会并发查询全部教学楼（8 栋分两波），
+  单栋失败不算整体失败；成功结果缓存 10 分钟（单栋 / 指定教学楼 60 秒），`force` 可绕过
+  缓存真实请求一次。容量读不到就是 `null`，页面里认不出的时段状态会被排除。

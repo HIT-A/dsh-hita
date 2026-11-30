@@ -31,7 +31,25 @@
 
 ## 未发布
 
-新增：本地课表文件导入（issue #8）。
+**性能：空闲教室并发查楼，并补 `cached` / `force` 语义（issue #15）**
+
+- 8 栋教学楼按 `BUILDING_CONCURRENCY`（4）并发查询，不再逐栋串行；单栋仍约 4.4 s，
+  全部教学楼从实测 36.9 s 降到约 9 s。结果先按教学楼顺序收集、最后统一排序，
+  同一查询连续跑 `rooms` 顺序稳定。
+- 单栋失败不再拖垮整次查询：成功的楼照常返回，失败楼进 `warnings` 与
+  `failedBuildings`；只有全部教学楼失败才 `ok:false`。部分失败结果不缓存，
+  下一次查询会重试失败的楼。
+- 成功响应新增 `cached`（本次是否命中进程内缓存）与 `checkedAt`（首次抓取时间）；
+  `fetchedAt` 保留兼容，与 `checkedAt` 同值。全部教学楼缓存 10 分钟，
+  单栋 / 指定教学楼仍为 60 秒。
+- `fetchEmptyRooms({ force: true })` 跳过缓存；HTTP 对应
+  `GET /api/hita/empty-rooms?...&force=1`；工具 `hita_empty_rooms` 新增可选 `force`
+  参数（默认 false）。仍是只读查询，不写状态、不落盘缓存。
+- `scripts/check-empty-rooms.mjs` 增加并发上限 / 耗时 / 连续 3 次结果顺序、部分失败与
+  全部失败、缓存命中 / `checkedAt` / `force` 重新请求的断言；`scripts/check-host.mjs`
+  增加 `force=1` 路由映射与工具参数回归。
+
+**新增：本地课表文件导入（issue #8）**
 
 - 导入对话框新增「从课表文件导入」页签，支持 `.xls` / `.xlsx` / `.csv` / `.txt`。
   可以浏览器选文件、点扫描到的路径，或直接填绝对路径。

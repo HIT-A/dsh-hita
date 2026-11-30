@@ -112,6 +112,10 @@ npm run check        # 自检，不需要联网
 教务的「空闲教室查询」也接进来了，只读：给定日期 + 节次区间（可选教学楼），
 从本部旧版教务读回该时段没有课安排的教室。
 
+**并发查楼**：一栋楼一次请求，教务单栋实测约 4.4 s。插件按 `BUILDING_CONCURRENCY`
+（4）并发请求，8 栋楼分两波、约 9 s（原来逐栋串行是 36.9 s）；只看一栋时耗时不变。
+结果先按教学楼顺序收集、最后统一排序，同一查询连续跑，`rooms` 顺序稳定。
+
 **数据来源**：本部旧版教务 `/kjscx/queryJxlListBySjid`（教学楼列表）与
 `/kjscx/queryKjs`（某学期某周的空教室表）。复用浏览器登录得到的 Cookie 与
 `lib/http.js`，不另起登录；教务那张表是 7 天 × 6 个两节块，插件按日期换算出星期，
@@ -121,11 +125,15 @@ npm run check        # 自检，不需要联网
 
 ```
 GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=正心楼
+GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&force=1
 ```
+
+`force=1` 只绕过本地缓存、真实向教务请求一次，仍是只读查询。
 
 **agent 工具** `hita_empty_rooms`：`date`（必填，yyyy-mm-dd）、`beginSection`（必填，1-12）、
 `endSection`（可选，默认等于 beginSection）、`campus`（可选，默认当前学期校区）、
-`building`（可选，教务里的教学楼全名；不传查全部教学楼）。工具描述里写明只读与需要会话。
+`building`（可选，教务里的教学楼全名；不传查全部教学楼）、`force`（可选，默认 false；
+true 跳过本地缓存真实请求一次）。工具描述里写明只读、需要会话与 `cached` / `force` 语义。
 
 返回（工具与 HTTP 同一结构）：
 
@@ -139,15 +147,26 @@ GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&building=�
   "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
   "count": 1,
   "source": "jwts",
-  "fetchedAt": "2026-12-01T05:30:00.000Z"
+  "fetchedAt": "2026-12-01T05:30:00.000Z",
+  "checkedAt": "2026-12-01T05:30:00.000Z",
+  "cached": false
 }
 ```
+
+`checkedAt` 是数据**首次**抓取时间（缓存命中时不变），`cached` 表示本次是否来自进程内缓存；
+`fetchedAt` 为兼容保留，与 `checkedAt` 同值。
+
+**单栋失败不整体失败**：并发查楼时，某一栋失败（HTTP 错误 / 页面认不出 / 会话失效）不会丢掉
+其它楼的结果：成功的楼照常返回，`ok` 仍为 `true`，失败的楼写进 `failedBuildings`
+（`building` / `reason` / `message`）与 `warnings`；只有**全部**教学楼都失败才整体 `ok:false`。
+部分失败的结果不缓存，下一次查询会自动重试失败的楼。
 
 容量读不到就是 `null`，不猜；页面里认不出的时段状态会排除该教室并放进 `warnings`，
 不会把可能占用的教室说成空闲。
 
 **只读边界**：不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；查询结果只放
-60 秒的进程内缓存，不落盘。只有网关轮换后的会话 Cookie 会回存到 `session.json`，与现有导入一致。
+进程内缓存（单栋 / 指定教学楼 60 秒，全部教学楼 10 分钟），不落盘。只有网关轮换后的会话
+Cookie 会回存到 `session.json`，与现有导入一致。
 
 **错误要能分清**：参数非法（日期/节次/不认识的校区）返回 HTTP 400 与 `bad-request`；
 没有会话是 `no-cookie`，会话失效是 `session-expired` / `gateway-login`，连不上是
@@ -175,11 +194,11 @@ node scripts/build-client.mjs
 node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、五个页面能画出内容
 node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、xls/xlsx/csv/txt 导入、导入去重
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
-node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、参数/失败原因、只读
+node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与结果顺序、部分失败、缓存与 force
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 ```
 
-`npm run check` 会把四个自检串起来跑。改了 Host 半边要重启宿主进程才生效，
+`npm run check` 会把这些自检串起来跑。改了 Host 半边要重启宿主进程才生效，
 实测有效的办法：`plugin_manager` 的 `set_bundle` 先 `enabled: false` 再 `enabled: true`，
 会重新加载宿主模块。
 
