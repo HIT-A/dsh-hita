@@ -4,7 +4,7 @@
 课表、考试、成绩、计划、目标、校园资讯在一个页面里，**同时开放给智能体读写**——
 同一个 `state.json`，页面写、工具写、工具读，三方看到的是同一份数据。
 
-- **今日**：时钟、第几周、今天的课与考试、今日计划（可直接打勾）、本周七天（课 + 考试）、目标进度、两周内考试倒计时、**导入状态栏**（教务登录检测 + 导入 + 回退）
+- **今日**：时钟、第几周、今天的课与考试、今日计划（可直接打勾）、本周七天（课 + 考试）、目标进度、两周内考试倒计时、**空教室**（只读；会话过期时回落到落盘缓存并标日期）、**导入状态栏**（教务登录检测 + 导入 + 回退）
 - **课表**：12 节 × 周一至周日，按周翻页，课程与考试同图（考试斜纹标注），点任意格子即改
 - **考试**：待考 / 已考 / 日期未识别三段 + 倒计时；右侧成绩区给加权学分绩、学分分布与按学期的成绩表
 - **计划**：计划（按天或按周几、可带时间与优先级）与目标（周期、截止、关键结果自动折算进度）
@@ -15,7 +15,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.3.0** — 新增版本更新检测与只读查询接口（2026-12-01） |
+| 插件版本 | **1.4.0** — 空闲教室落盘缓存、会话过期可查并标注数据来源日期（2026-12-01） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -138,7 +138,8 @@ npm run check        # 自检，不需要联网
 ## 空闲教室（只读）
 
 教务的「空闲教室查询」也接进来了，只读：给定日期 + 节次区间（可选教学楼），
-从本部旧版教务读回该时段没有课安排的教室。
+从本部旧版教务读回该时段没有课安排的教室。今日页有一张「空教室」卡片，
+入口与工具 / HTTP 共用同一份缓存和同一套来源语义。
 
 **并发查楼**：一栋楼一次请求，教务单栋实测约 4.4 s。插件按 `BUILDING_CONCURRENCY`
 （4）并发请求，8 栋楼分两波、约 9 s（原来逐栋串行是 36.9 s）；只看一栋时耗时不变。
@@ -161,7 +162,7 @@ GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&force=1
 **agent 工具** `hita_empty_rooms`：`date`（必填，yyyy-mm-dd）、`beginSection`（必填，1-12）、
 `endSection`（可选，默认等于 beginSection）、`campus`（可选，默认当前学期校区）、
 `building`（可选，教务里的教学楼全名；不传查全部教学楼）、`force`（可选，默认 false；
-true 跳过本地缓存真实请求一次）。工具描述里写明只读、需要会话与 `cached` / `force` 语义。
+true 跳过本地缓存真实请求一次）。工具描述里写明只读、会话与缓存来源语义。
 
 返回（工具与 HTTP 同一结构）：
 
@@ -174,27 +175,64 @@ true 跳过本地缓存真实请求一次）。工具描述里写明只读、需
   "timeRange": "13:45-15:30",
   "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
   "count": 1,
-  "source": "jwts",
+  "dataSource": "jwts",
+  "source": "live",
+  "cached": false,
+  "stale": false,
+  "sessionExpired": false,
   "fetchedAt": "2026-12-01T05:30:00.000Z",
   "checkedAt": "2026-12-01T05:30:00.000Z",
-  "cached": false
+  "dataFrom": {
+    "fetchedAt": "2026-12-01T05:30:00.000Z",
+    "queryDate": "2026-12-01",
+    "campus": "benbu",
+    "sessionSavedAt": "2026-12-01T04:50:00.000Z"
+  },
+  "ageSeconds": 0
 }
 ```
 
-`checkedAt` 是数据**首次**抓取时间（缓存命中时不变），`cached` 表示本次是否来自进程内缓存；
-`fetchedAt` 为兼容保留，与 `checkedAt` 同值。
+- `source` 必有，且只会是 `live`（本次真请求了教务）或 `cache`（来自内存或落盘缓存）；
+  **`source` 缺省视为 bug**。
+- `fetchedAt` / `checkedAt` 是数据抓取时间，缓存命中时不变；`dataFrom` 回答
+  「这份数据是什么时候、基于哪一天的查询、哪个校区、哪份会话抓的」。
+- 只要 `source:cache`，就带 `dataFrom.fetchedAt` 与可直接展示的 `notice`（日期精确到分钟）；
+  `stale:true` 表示数据可能已过期，`sessionExpired:true` 表示本次是因为会话过期才回落。
+  会话有效 + TTL 内命中缓存 → `source:"cache"`、`stale:false`。
+- `cached` 与 `source` 同义（缓存命中为 true）；保留给旧调用方，判断来源请优先看 `source`。
+
+**缓存**：
+
+- 成功查询写入 `~/.dsh/<profile>/hita/empty-rooms-cache.json`（数据目录按
+  `DSH_PROFILE_DIR` / `DSH_PROFILE` / `~/.dsh` 逐级解析，与 `state.json` 同一目录）。
+  独立文件、临时文件 + rename 原子写，**不并进 `state.json`**。
+- 单栋 / 指定教学楼 TTL 60 秒，全部教学楼 10 分钟；TTL 内命中直接应答，不再请求教务。
+  重启进程后同样从落盘缓存命中（`scripts/check-empty-rooms.mjs` 有「清空内存后仍命中」断言）。
+- 会话过期（`session-expired`）、网关登录失效（`gateway-login`）、网络不可用
+  （`network-error`）、没有会话（`no-cookie`）时，**若有该参数的缓存就先用缓存应答**，
+  `source:"cache"`、`stale:true`，并在 `notice` 说明回落原因；没有缓存仍返回原来的
+  `ok:false` + `reason`，**绝不拿空列表冒充「没有空教室」**。
+- `force:true` 强制回源：成功时 `source:"live"` 并刷新缓存时间；回源失败且是上述
+  可回落原因时，`source` 改回 `"cache"`、`stale:true`，`notice` 写明「force 回源失败」。
+- 只缓存全部教学楼都成功的完整结果；部分失败不缓存，下一次查询会重试失败的楼。
+- 按 `fetchedAt` 保留最近 `CACHE_MAX_ENTRIES`（200）条；换学期查询时清掉旧学期条目。
+- 缓存文件被截断 / 非法 JSON 时当无缓存处理，不抛异常；下一次成功查询会自愈覆盖。
+
+**页面**：今日页「空教室」卡片在会话过期命中缓存时，顶部显示
+「教务会话已过期 · 数据来自 YYYY-MM-DD」，并给「重新登录」入口；展示缓存结果时同样带
+`dataFrom` 抓取日期（精确到分钟）与来源说明，与工具 / HTTP 口径一致。
 
 **单栋失败不整体失败**：并发查楼时，某一栋失败（HTTP 错误 / 页面认不出 / 会话失效）不会丢掉
 其它楼的结果：成功的楼照常返回，`ok` 仍为 `true`，失败的楼写进 `failedBuildings`
 （`building` / `reason` / `message`）与 `warnings`；只有**全部**教学楼都失败才整体 `ok:false`。
-部分失败的结果不缓存，下一次查询会自动重试失败的楼。
 
 容量读不到就是 `null`，不猜；页面里认不出的时段状态会排除该教室并放进 `warnings`，
 不会把可能占用的教室说成空闲。
 
-**只读边界**：不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；查询结果只放
-进程内缓存（单栋 / 指定教学楼 60 秒，全部教学楼 10 分钟），不落盘。只有网关轮换后的会话
-Cookie 会回存到 `session.json`，与现有导入一致。
+**只读边界**：不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入、不触发登录；
+空教室结果只写宿主维护的独立缓存文件（原子写、条数上限、损坏自愈），
+这是实现细节，不属于会话的写权限。只有网关轮换后的会话 Cookie 会回存到 `session.json`，
+与现有导入一致。
 
 **错误要能分清**：参数非法（日期/节次/不认识的校区）返回 HTTP 400 与 `bad-request`；
 没有会话是 `no-cookie`，会话失效是 `session-expired` / `gateway-login`，连不上是
@@ -222,7 +260,7 @@ node scripts/build-client.mjs
 node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、五个页面能画出内容
 node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、xls/xlsx/csv/txt 导入、导入去重
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
-node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与结果顺序、部分失败、缓存与 force
+node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与顺序、落盘缓存 / 会话过期回落 / 损坏自愈 / 条数上限
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
 ```

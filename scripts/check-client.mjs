@@ -804,6 +804,9 @@ const todayText = flat(pages.TodayPage({
   snapshot, onEdit: () => { }, busy: false, onRefresh: () => { },
 })).join(' ');
 assert.ok(todayText.includes('加速器物理导论'), '今日页没显示今天的考试');
+assert.ok(todayText.includes('空教室'), '今日页没有空教室卡片');
+assert.ok(todayText.includes('强制刷新'), '空教室卡片没有强制刷新入口');
+assert.ok(todayText.includes('教务会话过期时用最近缓存'), '空教室卡片没写明缓存回落语义');
 
 /* ------------------------------------------------ 版本更新横幅与详情 */
 
@@ -932,6 +935,83 @@ const versionBusy = flat(VersionCard({
   version: '1.2.0', update: null, busy: true, onCheck: () => { }, onOpen: () => { },
 })).join(' ');
 assert.ok(versionBusy.includes('正在检查…'), '检查中应显示进行中文案');
+
+/* ------------------------------------------ 空教室过期缓存横幅与重新登录 */
+
+/**
+ * 页面上的空教室卡片必须：
+ * 1. 命中过期缓存时显示「教务会话已过期 · 数据来自 YYYY-MM-DD」；
+ * 2. 展示缓存结果时带抓取日期（精确到分钟）；
+ * 3. 横幅里给「重新登录」入口。
+ *
+ * 用状态替身驱动一次「点查询 → 后端回缓存 → 重渲染」，而不是只验静态树。
+ */
+const EmptyRoomCard = client.__test.EmptyRoomCard;
+assert.equal(typeof EmptyRoomCard, 'function', '__test 缺少 EmptyRoomCard');
+
+const cachedEmptyRooms = {
+  ok: true,
+  date: '2026-11-30', beginSection: 5, endSection: 6, timeRange: '13:45-15:30',
+  rooms: [{ name: '正心楼-正心102', building: '正心楼', room: '正心102', capacity: 60 }],
+  count: 1,
+  source: 'cache', cached: true, stale: true, sessionExpired: true,
+  fetchedAt: '2026-11-30T05:12:00.000Z', checkedAt: '2026-11-30T05:12:00.000Z',
+  dataFrom: {
+    fetchedAt: '2026-11-30T05:12:00.000Z', queryDate: '2026-11-30', campus: 'benbu',
+    sessionSavedAt: '2026-11-30T04:50:00.000Z',
+  },
+  ageSeconds: 3600,
+  notice: '教务会话已过期，以下结果来自 2026-11-30 05:12 抓取的缓存。',
+};
+
+const savedFetch = globalThis.fetch;
+globalThis.fetch = async () => ({
+  ok: true, status: 200, text: async () => JSON.stringify(cachedEmptyRooms),
+});
+let reloginClicks = 0;
+stateScope.slots = [];
+stateScope.cursor = 0;
+
+const findButton = (node, label, depth = 0) => {
+  if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findButton(child, label, depth + 1);
+      if (hit !== null) return hit;
+    }
+    return null;
+  }
+  if (typeof node.type === 'function') {
+    return findButton(node.type({ ...node.props, children: node.children }), label, depth + 1);
+  }
+  if (node.type === 'button' && flat(node).join('') === label) return node;
+  return findButton(node.children, label, depth + 1)
+    ?? findButton(node.props?.children, label, depth + 1)
+    ?? findButton(node.props?.footer, label, depth + 1);
+};
+
+let cardTree = EmptyRoomCard({ snapshot, onLogin: () => { reloginClicks += 1; } });
+const searchButton = findButton(cardTree, '查询');
+assert.ok(searchButton !== null && searchButton !== undefined, '空教室卡片没有查询按钮');
+searchButton.props.onClick();
+await new Promise((resolve) => setTimeout(resolve, 0));
+await new Promise((resolve) => setTimeout(resolve, 0));
+
+stateScope.cursor = 0;
+cardTree = EmptyRoomCard({ snapshot, onLogin: () => { reloginClicks += 1; } });
+const cardText = flat(cardTree).join(' ');
+assert.ok(cardText.includes('教务会话已过期 · 数据来自 2026-11-30'),
+  `过期缓存横幅不对：${cardText}`);
+assert.ok(cardText.includes('正心楼-正心102'), '缓存里的教室没有显示');
+assert.ok(cardText.includes('缓存数据 · 抓取于 2026-11-30 05:12'), '缓存结果没有日期标签');
+const reloginButton = findButton(cardTree, '重新登录');
+assert.ok(reloginButton !== null && reloginButton !== undefined, '过期横幅没有重新登录入口');
+reloginButton.props.onClick();
+assert.equal(reloginClicks, 1, '重新登录按钮没接到入口');
+
+stateScope.slots = null;
+globalThis.fetch = savedFetch;
+console.log('✔ 空教室过期缓存横幅自检通过');
 
 console.log('✔ client.js 自检通过');
 console.log(`  槽位：${registrations.map((row) => row.slot).join(', ')}`);

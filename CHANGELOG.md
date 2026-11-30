@@ -3,6 +3,47 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.4.0 — 2026-12-01
+
+空闲教室补齐落盘缓存、会话过期可用与数据来源日期标注（issue #18），
+并包含上一轮并发查楼 / `cached` / `force` 语义（issue #15）。
+
+**性能：空闲教室并发查楼，并补 `cached` / `force` 语义（issue #15）**
+
+- 8 栋教学楼按 `BUILDING_CONCURRENCY`（4）并发查询，不再逐栋串行；单栋仍约 4.4 s，
+  全部教学楼从实测 36.9 s 降到约 9 s。结果先按教学楼顺序收集、最后统一排序，
+  同一查询连续跑 `rooms` 顺序稳定。
+- 单栋失败不再拖垮整次查询：成功的楼照常返回，失败楼进 `warnings` 与
+  `failedBuildings`；只有全部教学楼失败才 `ok:false`。部分失败结果不缓存，
+  下一次查询会重试失败的楼。
+- 成功响应新增 `cached` / `checkedAt`；`fetchedAt` 保留兼容。全部教学楼缓存 10 分钟，
+  单栋 / 指定教学楼 60 秒。
+- `fetchEmptyRooms({ force: true })` 跳过缓存；HTTP 对应
+  `GET /api/hita/empty-rooms?...&force=1`；工具 `hita_empty_rooms` 新增可选 `force`
+  参数（默认 false）。仍是只读查询，不写状态。
+
+**新增：空闲教室落盘缓存与会话过期可用（issue #18）**
+
+- 成功结果写 `empty-rooms-cache.json`（与 `state.json` 同一数据目录，独立文件、原子写、
+  不并进 `state.json`）；按 `fetchedAt` 保留最近 200 条，换学期清理旧学期条目。
+- 缓存文件损坏（截断 / 非法 JSON / 单条结构不合法）按无缓存处理，不抛异常；
+  下一次成功查询自愈覆盖。
+- 成功响应新增 `source`（只会是 `live` / `cache`，缺省视为 bug）、`stale`、
+  `sessionExpired`、`dataFrom: { fetchedAt, queryDate, campus, sessionSavedAt }`、
+  `ageSeconds` 与可直接展示的 `notice`（日期精确到分钟）。只要来自缓存就必须标日期。
+- 会话过期 / 网关登录失效 / 网络不可用 / 没有会话时，先回落该参数的缓存并在 `notice`
+  说明原因；没有缓存仍返回 `ok:false` + `reason`，不拿空列表冒充「没有空教室」。
+- `force:true` 成功时刷新缓存并标 `source:"live"`；回源失败回落缓存时改回
+  `source:"cache"`、`stale:true`，并写明「force 回源失败」。
+- 今日页新增只读「空教室」卡片：过期缓存命中时顶部显示
+  「教务会话已过期 · 数据来自 YYYY-MM-DD」与「重新登录」入口；展示缓存结果时带抓取日期。
+- 工具描述、README 与 `docs/DETAIL.md` 写明缓存位置、TTL、`source` / `stale` /
+  `dataFrom` 语义与「`source` 缺省视为 bug」。
+- 自检：`scripts/check-empty-rooms.mjs` 覆盖落盘命中（清空内存后仍命中）、会话过期 /
+  断网回落、无缓存失败、force 刷新与回落、损坏自愈、200 条上限、按学期清理；
+  `scripts/check-host.mjs` 覆盖无会话但有缓存、工具文案与描述；`scripts/check-client.mjs`
+  覆盖过期横幅、日期标签与「重新登录」入口。
+
 ## 1.3.0 — 2026-12-01
 
 新增版本更新检测（issue #13）。
@@ -56,28 +97,6 @@
   `scripts/check-host.mjs` 增加工具/路由回归与 `state.json` 不被改写的断言。
 - 说明：当前环境里的本部会话已过期，真实教务只验证了「会话失效 → session-expired」；
   有效会话下的线上比对（3 个时段 × 2 个教学楼）仍需补做。
-
-## 未发布
-
-**性能：空闲教室并发查楼，并补 `cached` / `force` 语义（issue #15）**
-
-- 8 栋教学楼按 `BUILDING_CONCURRENCY`（4）并发查询，不再逐栋串行；单栋仍约 4.4 s，
-  全部教学楼从实测 36.9 s 降到约 9 s。结果先按教学楼顺序收集、最后统一排序，
-  同一查询连续跑 `rooms` 顺序稳定。
-- 单栋失败不再拖垮整次查询：成功的楼照常返回，失败楼进 `warnings` 与
-  `failedBuildings`；只有全部教学楼失败才 `ok:false`。部分失败结果不缓存，
-  下一次查询会重试失败的楼。
-- 成功响应新增 `cached`（本次是否命中进程内缓存）与 `checkedAt`（首次抓取时间）；
-  `fetchedAt` 保留兼容，与 `checkedAt` 同值。全部教学楼缓存 10 分钟，
-  单栋 / 指定教学楼仍为 60 秒。
-- `fetchEmptyRooms({ force: true })` 跳过缓存；HTTP 对应
-  `GET /api/hita/empty-rooms?...&force=1`；工具 `hita_empty_rooms` 新增可选 `force`
-  参数（默认 false）。仍是只读查询，不写状态、不落盘缓存。
-- `scripts/check-empty-rooms.mjs` 增加并发上限 / 耗时 / 连续 3 次结果顺序、部分失败与
-  全部失败、缓存命中 / `checkedAt` / `force` 重新请求的断言；`scripts/check-host.mjs`
-  增加 `force=1` 路由映射与工具参数回归。
-
-**新增：本地课表文件导入（issue #8）**
 
 ## 1.1.0 — 2026-11-29
 
