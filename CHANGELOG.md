@@ -3,6 +3,28 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.7.0 — 2026-12-01
+
+新增培养方案与学分进度（只读，issue #22 第一部分）。
+
+- `lib/curriculum.js`：学分查询的一组接口客户端与纯解析器（学籍、学籍标识、当前学期、
+  培养方案 id、汇总、学分类别、嵌套课组、课组课程）。解析字段兼容大小写与 `content`
+  包装；不认识的响应返回 `parse-error`，不返回空对象。
+- `state.json` 新增 `curriculum`（`SCHEMA_VERSION` 3 → 4）：只存上一次成功读取；
+  失败保留旧结果。汇总缺失时总学分为 `null`（页面「—」），不冒充 0。
+- `GET /api/hita/curriculum`、`POST /api/hita/curriculum/refresh`；
+  刷新只读，不写快照，只有网关轮换的 Cookie 回存 `session.json`。
+- 新工具 `hita_curriculum`：`get` / `refresh` / `gaps`；`gaps` 按剩余学分降序返回
+  未修满的类别与课组，供选课建议使用。
+- 「考试」页签下方新增「学分进度」：总学分、类别进度条、课组树（未修满高亮）、
+  数据时间与刷新失败原因。
+- 失败分级：`no-cookie` / `session-expired` / `gateway-login` / `network-error` /
+  `parse-error`，研究生明确 `unsupported-student-type`。
+- `scripts/check-curriculum.mjs` 覆盖纯解析、缺口排序、状态规范化，以及本地假教务上的
+  请求顺序 / 请求体 / 失败分级 / Cookie 回存。
+- 说明：**没有真实教务会话可用，本功能尚未在线上实测**；上游参考实现把这组接口标注为
+  深圳 Web 教务，校区归属（本部 / 深圳）需维护者确认后再验收。
+
 ## 1.6.0 — 2026-12-01
 
 新增 .ics 导出：把当前课表导出给 Google Calendar / Outlook / 手机日历（issue #22 第一部分）。

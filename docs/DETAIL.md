@@ -14,7 +14,7 @@
 |---|---|
 | **今日** | 实时时钟、今天是第几周、今天的课（含当天的考试，用 🎯 高亮）、还剩下什么课、今日计划的完成度与打勾、本周七天的课与考试、目标进度、两周内的考试倒计时、**导入状态栏**（教务登录状态 + 导入 + 回退）、**版本栏**（当前版本 + 主动检查更新） |
 | **课表** | 12 节 × 周一至周日网格，按周翻页，列头带日期，今天那一列高亮。**考试按日期画进同一张网格**（斜纹 + 强调色，与课程区分），点任意课程或考试直接改；跨节项目占满对应行，撞课时角标提示 |
-| **考试** | 所有考试分「待考 / 已考 / 日期未识别」三段，带倒计时（今天 / 明天 / N 天后）；右侧成绩区：加权学分绩、参与学分、已出分数、优秀/良好/中等/及格/不及格分布，按学期分组的成绩表，等级制成绩标 `(估)` |
+| **考试** | 所有考试分「待考 / 已考 / 日期未识别」三段，带倒计时（今天 / 明天 / N 天后）；右侧成绩区：加权学分绩、参与学分、已出分数、优秀/良好/中等/及格/不及格分布，按学期分组的成绩表，等级制成绩标 `(估)`；下方「学分进度」：总学分、学分类别进度条、培养课组树与数据时间 |
 | **计划** | 计划的增删改查（按天或按周几重复、可带起止时间、类型、优先级）＋ 目标的增删改查（周期、截止日、关键结果清单，进度由关键结果自动折算） |
 | **今日哈工大** | 六个栏目的资讯：今日哈工大的**公告公示**与**新闻快讯**，新闻网的**学校要闻 / 综合新闻 / 媒体看工大 / 热点专题**。可按栏目筛选、按关键字过滤，条目直接跳原文 |
 | **更多功能** | 卡片式入口，收低频工具；第一张卡是**空教室查询**。加功能只需往 `MORE_FEATURES` 注册表加一项（标题 / 说明 / 组件），页面壳不写死具体功能 |
@@ -27,7 +27,7 @@
 
 ## 给智能体的能力
 
-八个工具，与页面用同一份数据、同一套周次与节次算法：
+十个工具，与页面用同一份数据、同一套周次与节次算法：
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
@@ -37,10 +37,11 @@
 - `hita_goals` — 目标读写，支持关键结果
 - `hita_courses` — 课程读写，以及联网从教务导入（用已保存的会话）
 - `hita_news` — 今日哈工大六栏目，可刷新、可过滤
+- `hita_curriculum` — 培养方案与学分进度（只读，`get` / `refresh` / `gaps`）
 - `hita_update_check` — 只读查询插件是否有新版本（含兼容性、Release 链接与安装提示），不会安装
 
 装好后对智能体说「今天考试几点」「我这学期考得怎么样」「今天下午 5-6 节哪间教室空着」
-「帮我把明天下午排两小时复习」「这周学校有什么通知」，它会先取真实数据再回答，
+「帮我把明天下午排两小时复习」「这周学校有什么通知」「我还差多少学分」，它会先取真实数据再回答，
 而不是反问你课表是什么。
 
 ## 版本更新检测（只读）
@@ -490,6 +491,50 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 页面入口：`GET /imports/local`（候选列表）、`POST /import/file`（路径或 base64 上传）、
 `GET /import/template?format=xls|xlsx|csv|txt`（模板下载）。上传走 base64，请求体上限
 12 MB；本地路径入口与 ICS 一样只读用户指定的文件。
+
+### 培养方案与学分进度（只读）
+
+「考试」页签下方的「学分进度」读的是教务培养方案查询，只读：不写课表、不写快照、
+不触发导入；唯一会回存的是网关轮换后的会话 Cookie。
+
+数据流：页面点「读取学分进度」→ `POST /api/hita/curriculum/refresh` → `lib/curriculum.js`
+按顺序查询 → 成功后写 `state.curriculum`，失败保留上一次成功结果并把原因返给页面。
+
+| 用途 | 接口（均 POST，`sf_request_type=ajax`） | 请求体 |
+|---|---|---|
+| 学籍身份 | `/UserManager/queryxsxx` | 空表单（Referer `/authentication/main`） |
+| 学籍标识 | `/cjgl/cjzhtjcx/cjcx/getXs` | JSON `{xjidorxh}` |
+| 当前学期 | `/cjgl/cjzhtjcx/cjcx/queryqxnxq` | 空表单 |
+| 培养方案 id | `/cjgl/cjzhtjcx/cjcx/queryfahHljdx`，拿不到再试 `/queryfah` | 表单 `xh`、`pylx`、`falxdm=1` |
+| 已修学分汇总 | `/cjgl/cjzhtjcx/cjcx/queryBxkqk` | JSON `xjid`、`zyfxdm`、`pylx`、`fah`、`xh`、`nj`、`jzxnxq` |
+| 学分类别要求 | `/cjgl/cjzhtjcx/cjcx/queryXflbyq1` | JSON 上面几项 + `current=1`、`pageSize=200` |
+| 培养课组 | `/cjgl/cjzhtjcx/cjcx/queryMkyq` | JSON 公共字段 |
+| 课组内课程 | `/cjgl/cjzhtjcx/cjcx/queryFaKzkc` | JSON 公共字段 + `kzid`、`kzlx=0`、`kzmc`、`nj` 等 |
+
+数据落 `state.curriculum`：`planId` / `studentType` / `grade` / `fetchedAt` / `source` /
+`totalRequired` / `totalCompleted` / `categories[]` / `groups[]` / `notices[]`。
+课组按服务端的嵌套 `children` 摊平成带 `parentId`、`depth` 的列表；`depth` 用递归层级算。
+只读取「未修满的叶子课组」的课程清单（最多 40 个、每个最多 5 页、并发 3）。
+
+失败分级：`no-cookie` / `session-expired` / `gateway-login` / `network-error` /
+`parse-error`；本部研究生明确 `unsupported-student-type`。汇总接口 404 视为「教务暂未提供
+汇总学分」，totals 存 `null` 并记 notice，而不是 0；类别 / 课组请求失败只记 notice，
+不把整次刷新判死。页面会显示「刷新失败，下面是上一次成功结果」并保留数据时间。
+
+```jsonc
+// GET /api/hita/curriculum
+{ "ok": true, "curriculum": { "fetchedAt": "2026-12-01T12:00:00.000Z", "totalRequired": 162.5,
+  "totalCompleted": 89.5, "categories": [/* … */], "groups": [/* … */] },
+  "gaps": { "categories": [/* 未修满，按剩余学分降序 */], "groups": [] } }
+```
+
+工具 `hita_curriculum` 的 `action` 取 `get` / `refresh` / `gaps`；`gaps` 的输出就是选课建议的
+输入。拿不到时会带上 `reason` 与最近一次成功结果，不会编一个「已修满」。
+
+> **未实测 / 校区归属待确认**：本环境没有可用教务会话，这一节只在本地假教务上跑通。
+> 上游参考实现把同一组接口命名为 `ShenzhenCredit*`，并把入口限制在深圳 Web 教务；
+> issue 指定的是本部链路，需要在真实本部会话上确认接口确实存在，否则应把功能显式限制到
+> 实际校区并在页面上写清楚，而不是让用户看到 `parse-error`。
 
 ### 空闲教室（只读）
 

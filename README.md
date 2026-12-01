@@ -6,7 +6,7 @@
 
 - **今日**：时钟、第几周、今天的课与考试、今日计划（可直接打勾）、本周七天（课 + 考试）、目标进度、两周内考试倒计时、**空教室入口**（「查空教室 →」跳到更多功能）、**导入状态栏**（教务登录检测 + 导入 + 回退）
 - **课表**：12 节 × 周一至周日，按周翻页，课程与考试同图（考试斜纹标注），点任意格子即改
-- **考试**：待考 / 已考 / 日期未识别三段 + 倒计时；右侧成绩区给加权学分绩、学分分布与按学期的成绩表
+- **考试**：待考 / 已考 / 日期未识别三段 + 倒计时；右侧成绩区给加权学分绩、学分分布与按学期的成绩表；下方新增「学分进度」：培养方案要求、学分类别与课组树
 - **计划**：计划（按天或按周几、可带时间与优先级）与目标（周期、截止、关键结果自动折算进度）
 - **今日哈工大**：今日哈工大公告公示 + 新闻快讯，新闻网学校要闻 / 综合新闻 / 媒体看工大 / 热点专题
 - **更多功能**：卡片式入口，收低频工具；目前有**空教室查询**（日期 / 节次 / 校区 / 教学楼，结果显示来源与抓取时间、过期缓存横幅与重新登录；只读）
@@ -16,7 +16,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.6.0** — 新增 .ics 导出（2026-12-01） |
+| 插件版本 | **1.7.0** — 新增学分进度与培养方案（2026-12-01） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -171,6 +171,26 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
   不触发导入；缓存仍由宿主维护（`empty-rooms-cache.json`），页面不直接读写该文件。
 - **今日页**：只保留「查空教室 →」轻量入口，点击跳到本页；不再在今日页放第二套查询 UI。
 
+## 学分进度与培养方案（只读）
+
+「考试」页签下方新增「学分进度」：总学分要求与已修、每个学分类别的进度条、培养课组树
+（未修满高亮），右上角标出数据抓取时间。数据来自教务培养方案查询（只读），
+落在 `state.json` 的 `curriculum` 字段；刷新失败时**保留上一次成功结果**并显示原因。
+
+接口：`GET /api/hita/curriculum`（读上一次成功结果）、`POST /api/hita/curriculum/refresh`
+（联网刷新一次）。会话复用「导入」里已经登录的本部本科教务，不另起登录。
+
+工具：`hita_curriculum`，`action` 取 `get` / `refresh` / `gaps`。
+`gaps` 只返回还没修满的类别与课组，按剩余学分降序，是选课建议的输入。
+
+失败分级与空闲教室一致：`no-cookie` / `session-expired` / `gateway-login` /
+`network-error` / `parse-error`；读不到的汇总学分保持 `null`（页面显示「—」），
+不会用 0 冒充「已修满」。
+
+> **未实测**：接口路径与解析字段来自上游参考实现，本环境没有可用教务会话，
+> 尚未在真实本部教务上跑通。上游代码把这一组接口标注为深圳 Web 教务
+> （`ShenzhenCredit*`）；issue 指定的是本部链路，实际校区归属需要维护者用真实会话确认。
+
 ## 空闲教室（只读）
 
 教务的「空闲教室查询」也接进来了，只读：给定日期 + 节次区间（可选教学楼），
@@ -280,7 +300,7 @@ true 跳过本地缓存真实请求一次）。工具描述里写明只读、会
 
 ## 工具
 
-`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check`
+`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check` · `hita_curriculum`
 
 均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法
 （`hita_empty_rooms` 是唯一的只读联网查询）。
@@ -301,6 +321,7 @@ node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
 node scripts/check-ics-export.mjs  # .ics 导出：RRULE / 单双周 / 拆分 / 转义 / 折行 / 导出再导入
+node scripts/check-curriculum.mjs  # 培养方案：纯解析、假教务端到端、失败分级与缺口排序
 ```
 
 `npm run check` 会把这些自检串起来跑。改了 Host 半边要重启宿主进程才生效，
