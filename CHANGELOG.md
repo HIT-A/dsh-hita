@@ -3,6 +3,27 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.6.0 — 2026-12-01
+
+新增 .ics 导出：把当前课表导出给 Google Calendar / Outlook / 手机日历（issue #22 第一部分）。
+
+- `lib/ics.js` 新增零依赖的 `buildIcs(state, options)` 与 `icsFilename(state, options)`。
+  课程按 `DTSTART` + `RRULE:FREQ=WEEKLY;COUNT=n` 输出；单双周用 `INTERVAL=2`；
+  周次不连续拆成多个 VEVENT。考试输出单次 VEVENT，`LOCATION` 用考场，
+  `DESCRIPTION` 放考试类型与座位号。`UID` 用 `course.id` / `exam.id`（多段时带段号），
+  重复导出与重复导入都稳定。
+- RFC 5545 文本处理：转义 `,` `;` `\` 与换行，按 UTF-8 75 字节折行，CRLF 换行，
+  文件名为 ASCII 安全的 `hita-<学期>.ics`。
+- 导入侧支持 `RRULE:FREQ=WEEKLY` 的 `COUNT` / `UNTIL` / `INTERVAL` / `EXDATE` 展开，
+  「导出 → 再导入」的课程数、星期、节次、周次不变；考试类型与座位号也能往返。
+- 新增只读接口 `GET /api/hita/export.ics?timetable=<id>&include=course,exam`，
+  `content-type: text/calendar; charset=utf-8`，不写状态、不触发导入。
+- 课表页工具栏与今日页「导入状态」旁新增「导出 .ics」。
+- 自检 `scripts/check-ics-export.mjs`：RRULE / 单双周 / 不连续拆分 / 特殊字符转义 /
+  折行 / CRLF / UID 稳定性 / include 与 timetable 筛选 / 导出再导入往返。
+- 说明：真实日历客户端（Google Calendar / Outlook / 手机自带日历）的导入仍待人工验收；
+  自检只覆盖生成的文本与本仓库解析器。
+
 ## 1.5.0 — 2026-12-01
 
 新增「更多功能」页签，并把空教室查询做成页面功能（issue #20）。

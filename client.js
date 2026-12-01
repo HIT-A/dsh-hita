@@ -202,6 +202,12 @@ window.__ModuleLoader__.load({
   background: transparent;
 }
 .hta-btn[data-size="sm"] { font-size: 11px; padding: 3px 8px; }
+/* 导出 .ics 等下载入口用 <a> 包按钮样式；去掉链接下划线，保持点按高度一致。 */
+.hta-btn.hta-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
 
 /* ---------------------------------------------------------------- 滚动区 */
 .hta-scroll {
@@ -1200,6 +1206,7 @@ window.__ModuleLoader__.load({
       'btn.add': '新增',
       'btn.edit': '编辑',
       'btn.import': '导入教务课表',
+      'btn.exportIcs': '导出 .ics',
       'btn.today': '回到本周',
       'btn.prevWeek': '上一周',
       'btn.nextWeek': '下一周',
@@ -1562,6 +1569,7 @@ window.__ModuleLoader__.load({
       'btn.add': 'Add',
       'btn.edit': 'Edit',
       'btn.import': 'Import from registrar',
+      'btn.exportIcs': 'Export .ics',
       'btn.today': 'This week',
       'btn.prevWeek': 'Previous week',
       'btn.nextWeek': 'Next week',
@@ -2112,6 +2120,16 @@ window.__ModuleLoader__.load({
       }
       return payload;
     }
+
+    /**
+     * 导出 .ics 的下载地址。始终带上当前课表 id：页面里可能刚切过课表，
+     * 而浏览器下载请求不会自动带 React 状态。课表为空时省略参数，宿主用当前课表。
+     */
+    const exportIcsHref = (state, include = 'course,exam') => {
+      const id = String(state?.activeTimetableId ?? '');
+      const query = id === '' ? `?include=${include}` : `?timetable=${encodeURIComponent(id)}&include=${include}`;
+      return `${API}/export.ics${query}`;
+    };
 
     /* -------------------------------------------------------------- 图标 */
 
@@ -3104,13 +3122,19 @@ window.__ModuleLoader__.load({
       const importCard = h(Card, {
         title: T('label.importStatus'),
         sub: T('label.importStatusSub'),
-        actions: h('div', { style: { display: 'flex', gap: 6 } },
+        actions: h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
           snapshot.snapshots?.length > 0
             ? h('button', {
               type: 'button', className: 'hta-btn', 'data-size': 'sm',
               onClick: () => onEdit({ kind: 'rollback' }),
             }, T('label.importRollback'))
             : null,
+          h('a', {
+            className: 'hta-btn hta-link', 'data-size': 'sm',
+            href: exportIcsHref(state),
+            download: '',
+            title: T('btn.exportIcs'),
+          }, T('btn.exportIcs')),
           h('button', {
             type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
             onClick: () => onEdit({ kind: 'import' }),
@@ -3381,6 +3405,12 @@ window.__ModuleLoader__.load({
         h('div', { style: { flex: '1 1 auto' } }),
         h('span', { className: 'hta-muted', style: { fontSize: 11 } },
           `${state.term.label || state.term.code || T('label.term')} · ${T('label.startDate')} ${state.term.startDate} · ${T('label.totalWeeks')} ${total}`),
+        h('a', {
+          className: 'hta-btn hta-link', 'data-size': 'sm',
+          href: exportIcsHref(state),
+          download: '',
+          title: T('btn.exportIcs'),
+        }, T('btn.exportIcs')),
         h('button', {
           type: 'button', className: 'hta-btn', 'data-size': 'sm',
           onClick: () => onEdit({ kind: 'exam', exam: null, date: startDay }),
