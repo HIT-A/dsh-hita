@@ -804,9 +804,10 @@ const todayText = flat(pages.TodayPage({
   snapshot, onEdit: () => { }, busy: false, onRefresh: () => { },
 })).join(' ');
 assert.ok(todayText.includes('加速器物理导论'), '今日页没显示今天的考试');
-assert.ok(todayText.includes('空教室'), '今日页没有空教室卡片');
-assert.ok(todayText.includes('强制刷新'), '空教室卡片没有强制刷新入口');
-assert.ok(todayText.includes('教务会话过期时用最近缓存'), '空教室卡片没写明缓存回落语义');
+assert.ok(todayText.includes('查空教室'), '今日页没有「查空教室」轻量入口');
+assert.ok(todayText.includes('更多功能'), '今日页的入口没说明跳转到更多功能');
+assert.ok(!todayText.includes('起始节'),
+  '今日页不该再渲染完整查询表单；查询表单只应出现在更多功能 → 空教室查询');
 
 /* ------------------------------------------------ 版本更新横幅与详情 */
 
@@ -936,82 +937,240 @@ const versionBusy = flat(VersionCard({
 })).join(' ');
 assert.ok(versionBusy.includes('正在检查…'), '检查中应显示进行中文案');
 
-/* ------------------------------------------ 空教室过期缓存横幅与重新登录 */
+/* ------------------------------------ 更多功能页：卡片入口与可扩展页面壳 */
 
 /**
- * 页面上的空教室卡片必须：
- * 1. 命中过期缓存时显示「教务会话已过期 · 数据来自 YYYY-MM-DD」；
- * 2. 展示缓存结果时带抓取日期（精确到分钟）；
- * 3. 横幅里给「重新登录」入口。
- *
- * 用状态替身驱动一次「点查询 → 后端回缓存 → 重渲染」，而不是只验静态树。
+ * 需求：顶栏在「今日哈工大」与「智能体」之间多一个「更多功能」；页面是
+ * 卡片式入口，第一张卡是空教室查询；加功能只需注册一张卡，不写死在壳里。
  */
-const EmptyRoomCard = client.__test.EmptyRoomCard;
-assert.equal(typeof EmptyRoomCard, 'function', '__test 缺少 EmptyRoomCard');
+const {
+  MorePage, EmptyRoomsPage, EmptyRoomsResult, TopBar,
+  MORE_FEATURES, emptyRoomsFormError, groupEmptyRooms,
+  emptyRoomsSourceOf, emptyRoomsStampOf,
+} = client.__test;
+assert.equal(typeof MorePage, 'function', '__test 缺少 MorePage');
+assert.equal(typeof EmptyRoomsPage, 'function', '__test 缺少 EmptyRoomsPage');
+assert.equal(typeof EmptyRoomsResult, 'function', '__test 缺少 EmptyRoomsResult');
+assert.equal(typeof TopBar, 'function', '__test 缺少 TopBar');
+assert.ok(Array.isArray(MORE_FEATURES) && MORE_FEATURES.length > 0, '更多功能没有注册任何卡片');
+assert.equal(MORE_FEATURES[0].id, 'empty-rooms', '第一张卡必须是空教室查询');
+assert.equal(MORE_FEATURES[0].component, EmptyRoomsPage, '卡片注册的组件不对');
 
-const cachedEmptyRooms = {
-  ok: true,
-  date: '2026-11-30', beginSection: 5, endSection: 6, timeRange: '13:45-15:30',
-  rooms: [{ name: '正心楼-正心102', building: '正心楼', room: '正心102', capacity: 60 }],
-  count: 1,
-  source: 'cache', cached: true, stale: true, sessionExpired: true,
+/** 收集树里所有 button，附带它们的可见文本。 */
+function buttonsOf(tree) {
+  const out = [];
+  (function walk(node, depth = 0) {
+    if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return; }
+    if (typeof node.type === 'function') {
+      walk(node.type({ ...node.props, children: node.children }), depth + 1);
+      return;
+    }
+    if (node.type === 'button') out.push({ node, text: flat(node).join('') });
+    walk(node.children, depth + 1);
+    walk(node.props?.children, depth + 1);
+    walk(node.props?.footer, depth + 1);
+  })(tree, 0);
+  return out;
+}
+
+/** 收集某个元素类型（input / select），方便断言表单默认值。 */
+function nodesOfType(tree, type) {
+  const out = [];
+  (function walk(node, depth = 0) {
+    if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return; }
+    if (typeof node.type === 'function') {
+      walk(node.type({ ...node.props, children: node.children }), depth + 1);
+      return;
+    }
+    if (node.type === type) out.push(node);
+    walk(node.children, depth + 1);
+    walk(node.props?.children, depth + 1);
+  })(tree, 0);
+  return out;
+}
+
+// 顶栏：七个页签，更多功能在今日哈工大之后、智能体之前。
+const topbar = TopBar({ tab: 'more', setTab: () => { }, snapshot, onRefresh: () => { }, busy: false });
+const tabTexts = buttonsOf(topbar).map((row) => row.text);
+assert.deepEqual(tabTexts,
+  ['今日', '课表', '考试', '计划', '今日哈工大', '更多功能', '智能体', '刷新'],
+  `顶栏页签不对：${JSON.stringify(tabTexts)}`);
+
+// 卡片列表：标题 + 一句话说明 + 进入；点卡会带功能 id。
+const moreText = flat(MorePage({
+  snapshot, view: '', onSelect: () => { }, onBack: () => { }, onLogin: () => { },
+})).join(' ');
+assert.ok(moreText.includes('更多功能'), '更多功能页没有标题');
+assert.ok(moreText.includes('空教室查询'), `更多功能页没有空教室查询卡片：${moreText}`);
+assert.ok(moreText.includes('按日期、节次和教学楼'), '卡片没有一句话说明');
+assert.ok(moreText.includes('进入'), '卡片没有进入提示');
+
+let selectedFeature = '';
+const featureCard = buttonsOf(MorePage({
+  snapshot, view: '', onSelect: (id) => { selectedFeature = id; }, onBack: () => { }, onLogin: () => { },
+})).find((row) => row.node.props?.['data-feature'] === 'empty-rooms');
+assert.ok(featureCard !== undefined, '找不到空教室卡片按钮');
+featureCard.node.props.onClick();
+assert.equal(selectedFeature, 'empty-rooms', '点卡片没有进入空教室查询');
+
+// 今日页的轻量入口必须跳到更多功能，而不是在今日页再写一套查询 UI。
+let jumped = 0;
+const todayWithJump = pages.TodayPage({
+  snapshot, onEdit: () => { }, onOpenMore: () => { jumped += 1; },
+});
+const shortcut = buttonsOf(todayWithJump).find((row) => row.text.includes('查空教室'));
+assert.ok(shortcut !== undefined, '今日页没有「查空教室」按钮');
+shortcut.node.props.onClick();
+assert.equal(jumped, 1, '今日页的「查空教室」没有接到跳转');
+
+/* ------------------------------ 空教室查询页：表单默认值、来源标注与四种状态 */
+
+const savedFetch = globalThis.fetch;
+const buildingProbeResult = {
+  ok: false,
+  reason: 'unknown-building',
+  message: '没有找到教学楼「__hita_building_list__」。',
+  buildings: ['正心楼', '诚意楼'],
+};
+globalThis.fetch = async (url) => {
+  const payload = String(url).includes('building=__hita_building_list__')
+    ? buildingProbeResult
+    : { ok: false, reason: 'no-cookie', message: '还没有教务会话。' };
+  return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+};
+
+const emptyPageTree = await renderWithState(EmptyRoomsPage, { snapshot, onLogin: () => { } });
+const dateInput = nodesOfType(emptyPageTree, 'input').find((node) => node.props?.type === 'date');
+assert.ok(dateInput !== undefined, '空教室页没有日期输入框');
+assert.equal(dateInput.props.value, '2026-11-27', '日期没有默认今天');
+const selects = nodesOfType(emptyPageTree, 'select');
+assert.deepEqual(selects.map((node) => node.props.value), [5, 6, 'benbu', ''],
+  `节次 / 校区 / 教学楼默认值不对：${JSON.stringify(selects.map((node) => node.props.value))}`);
+const buildingSelect = selects.find((node) => node.props.value === '');
+const buildingOptions = nodesOfType(buildingSelect, 'option').map((node) => flat(node).join(''));
+assert.equal(buildingOptions[0], '全部教学楼', '教学楼第一个选项应是「全部教学楼」');
+assert.ok(buildingOptions.includes('正心楼') && buildingOptions.includes('诚意楼'),
+  `教学楼选项没来自真实列表：${JSON.stringify(buildingOptions)}`);
+
+// 当前学期不是本部本科：明确提示不支持，且查询按钮禁用。
+const shenzhenSnapshot = {
+  ...snapshot,
+  state: { ...snapshot.state, term: { ...snapshot.state.term, campus: 'shenzhen' } },
+};
+const shenzhenTree = await renderWithState(EmptyRoomsPage, { snapshot: shenzhenSnapshot, onLogin: () => { } });
+const shenzhenText = flat(shenzhenTree).join(' ');
+assert.ok(shenzhenText.includes('只支持本部本科'), `非本部校区没有明确提示不支持：${shenzhenText}`);
+const disabledQuery = buttonsOf(shenzhenTree).find((row) => row.text === '查询');
+assert.ok(disabledQuery !== undefined && disabledQuery.node.props.disabled === true,
+  '非本部校区时查询按钮应禁用');
+
+// 前端参数校验：结束节不能小于起始节；日期必须真实存在。
+assert.ok(emptyRoomsFormError({
+  date: '2026-11-27', beginSection: 6, endSection: 5, campus: 'benbu',
+}).includes('结束节不能小于起始节'), '结束节小于起始节时没有就地提示');
+assert.ok(emptyRoomsFormError({
+  date: '2026-02-30', beginSection: 5, endSection: 6, campus: 'benbu',
+}).includes('有效日期'), '非法日期没有就地提示');
+assert.ok(emptyRoomsFormError({
+  date: '2026-11-27', beginSection: 5, endSection: 6, campus: 'shenzhen',
+}).includes('只支持本部本科'), '非本部校区没有参数级提示');
+
+// 四种状态文案必须各不相同，且都不能拿空列表冒充结果。
+const statusTextOf = (result) => flat(EmptyRoomsResult({
+  result, onLogin: () => { }, onRetry: () => { },
+})).join(' ');
+
+const loginText = statusTextOf({ ok: false, reason: 'no-cookie', message: '还没有教务会话。' });
+assert.ok(loginText.includes('先登录教务'), `未登录文案不对：${loginText}`);
+assert.ok(loginText.includes('还没有教务会话'), '未登录时没有显示服务端原因');
+assert.ok(!loginText.includes('这个时段没有空闲教室'), '未登录不能显示「没有空闲教室」');
+
+const networkText = statusTextOf({ ok: false, reason: 'network-error', message: 'fetch failed' });
+assert.ok(networkText.includes('连不上教务，请检查网络或 VPN'), `网络失败文案不对：${networkText}`);
+assert.ok(networkText.includes('重试'), '网络失败没有重试入口');
+assert.ok(!networkText.includes('这个时段没有空闲教室'), '网络失败不能显示「没有空闲教室」');
+
+const badText = statusTextOf({ ok: false, reason: 'bad-request', message: 'endSection 不能小于 beginSection。' });
+assert.ok(badText.includes('查询参数不正确'), `参数非法文案不对：${badText}`);
+assert.ok(!badText.includes('这个时段没有空闲教室'), '参数非法不能显示「没有空闲教室」');
+
+const liveResult = {
+  ok: true, date: '2026-11-27', beginSection: 5, endSection: 6, timeRange: '13:45-15:30',
+  rooms: [
+    { name: '正心楼-正心102', building: '正心楼', room: '正心102', capacity: 60 },
+    { name: '正心楼-正心103', building: '正心楼', room: '正心103', capacity: null },
+    { name: '诚意楼-诚意201', building: '诚意楼', room: '诚意201', capacity: 30 },
+  ],
+  count: 3, source: 'live', cached: false, stale: false, sessionExpired: false,
   fetchedAt: '2026-11-30T05:12:00.000Z', checkedAt: '2026-11-30T05:12:00.000Z',
   dataFrom: {
     fetchedAt: '2026-11-30T05:12:00.000Z', queryDate: '2026-11-30', campus: 'benbu',
     sessionSavedAt: '2026-11-30T04:50:00.000Z',
   },
-  ageSeconds: 3600,
+};
+const liveText = statusTextOf(liveResult);
+assert.ok(liveText.includes('13:45-15:30'), '结果区没有 timeRange');
+assert.ok(liveText.includes('3 间空闲教室'), '结果区没有条数');
+assert.ok(liveText.includes('实时查询 · 抓取于 2026-11-30 05:12'), '实时结果没有来源与抓取时间');
+assert.ok(liveText.includes('正心楼') && liveText.includes('诚意楼'), '结果没有按教学楼显示');
+assert.ok(liveText.includes('正心103') && liveText.includes('—'), '容量为 null 时应显示「—」');
+assert.ok(!liveText.includes('教务会话已过期'), '实时结果不该显示过期横幅');
+
+const emptyResult = { ...liveResult, rooms: [], count: 0 };
+const emptyText = statusTextOf(emptyResult);
+assert.ok(emptyText.includes('这个时段没有空闲教室'), `没有空教室时文案不对：${emptyText}`);
+assert.ok(emptyText.includes('这不是查询失败'), '「没有空教室」要说明不是失败');
+assert.ok(!emptyText.includes('查询失败：'), '「没有空教室」不等于查询失败');
+assert.ok(emptyText.includes('实时查询 · 抓取于 2026-11-30 05:12'), '空结果也要显示来源');
+
+// 缓存来源、过期横幅与重新登录入口。
+const cachedEmptyRooms = {
+  ...liveResult,
+  source: 'cache', cached: true, stale: true, sessionExpired: true,
+  dataFrom: {
+    fetchedAt: '2026-11-30T05:12:00.000Z', queryDate: '2026-11-30', campus: 'benbu',
+    sessionSavedAt: '2026-11-30T04:50:00.000Z',
+  },
   notice: '教务会话已过期，以下结果来自 2026-11-30 05:12 抓取的缓存。',
 };
-
-const savedFetch = globalThis.fetch;
-globalThis.fetch = async () => ({
-  ok: true, status: 200, text: async () => JSON.stringify(cachedEmptyRooms),
-});
 let reloginClicks = 0;
-stateScope.slots = [];
-stateScope.cursor = 0;
+const cachedTree = EmptyRoomsResult({
+  result: cachedEmptyRooms,
+  onLogin: () => { reloginClicks += 1; },
+  onRetry: () => { },
+});
+const cachedText = flat(cachedTree).join(' ');
+assert.ok(cachedText.includes('缓存 · 抓取自 2026-11-30 05:12'), `缓存来源标注不对：${cachedText}`);
+assert.ok(cachedText.includes('教务会话已过期 · 数据来自 2026-11-30'), `过期横幅不对：${cachedText}`);
+assert.ok(cachedText.includes('2026-11-30 05:12'), '缓存结果没有抓取时间');
+const reloginButton = buttonsOf(cachedTree).find((row) => row.text === '重新登录');
+assert.ok(reloginButton !== undefined, '过期横幅没有重新登录入口');
+reloginButton.node.props.onClick();
+assert.equal(reloginClicks, 1, '重新登录按钮没接到现有登录流程');
 
-const findButton = (node, label, depth = 0) => {
-  if (depth > 40 || node === null || node === undefined || typeof node !== 'object') return null;
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const hit = findButton(child, label, depth + 1);
-      if (hit !== null) return hit;
-    }
-    return null;
-  }
-  if (typeof node.type === 'function') {
-    return findButton(node.type({ ...node.props, children: node.children }), label, depth + 1);
-  }
-  if (node.type === 'button' && flat(node).join('') === label) return node;
-  return findButton(node.children, label, depth + 1)
-    ?? findButton(node.props?.children, label, depth + 1)
-    ?? findButton(node.props?.footer, label, depth + 1);
-};
+// 分组与来源口径。
+const roomGroups = groupEmptyRooms(cachedEmptyRooms.rooms);
+assert.deepEqual(roomGroups.map((group) => group.building), ['正心楼', '诚意楼'], '教学楼分组不对');
+assert.equal(roomGroups[0].rooms.length, 2, '正心楼的教室数不对');
+assert.equal(emptyRoomsSourceOf({ source: 'cache' }), 'cache');
+assert.equal(emptyRoomsSourceOf({ source: 'live' }), 'live');
+assert.equal(emptyRoomsSourceOf({ source: 'jwts', cached: false }), 'live', '老接口的 jwts 不是缓存');
+assert.equal(emptyRoomsSourceOf({ cached: true }), 'cache', '老接口 cached:true 应按缓存显示');
+assert.equal(emptyRoomsStampOf({ dataFrom: { fetchedAt: '2026-11-30T05:12:00.000Z' } }).time,
+  '2026-11-30 05:12', '抓取时间格式不对');
 
-let cardTree = EmptyRoomCard({ snapshot, onLogin: () => { reloginClicks += 1; } });
-const searchButton = findButton(cardTree, '查询');
-assert.ok(searchButton !== null && searchButton !== undefined, '空教室卡片没有查询按钮');
-searchButton.props.onClick();
-await new Promise((resolve) => setTimeout(resolve, 0));
-await new Promise((resolve) => setTimeout(resolve, 0));
-
-stateScope.cursor = 0;
-cardTree = EmptyRoomCard({ snapshot, onLogin: () => { reloginClicks += 1; } });
-const cardText = flat(cardTree).join(' ');
-assert.ok(cardText.includes('教务会话已过期 · 数据来自 2026-11-30'),
-  `过期缓存横幅不对：${cardText}`);
-assert.ok(cardText.includes('正心楼-正心102'), '缓存里的教室没有显示');
-assert.ok(cardText.includes('缓存数据 · 抓取于 2026-11-30 05:12'), '缓存结果没有日期标签');
-const reloginButton = findButton(cardTree, '重新登录');
-assert.ok(reloginButton !== null && reloginButton !== undefined, '过期横幅没有重新登录入口');
-reloginButton.props.onClick();
-assert.equal(reloginClicks, 1, '重新登录按钮没接到入口');
+// 窄屏：表单纵向排列、结果单列，不能横向溢出。
+assert.ok(clientSource.includes('@media (max-width: 420px)'), '缺少窄屏（≤420px）媒体查询');
+assert.ok(/@media \(max-width: 420px\)[\s\S]*?\.hta-emptyrooms-form \{ flex-direction: column;/
+  .test(clientSource), '窄屏下空教室表单没有纵向排列');
+assert.ok(/@media \(max-width: 420px\)[\s\S]*?\.hta-emptyrooms-groups \{ grid-template-columns: minmax\(0, 1fr\);/
+  .test(clientSource), '窄屏下空教室结果没有单列');
 
 stateScope.slots = null;
 globalThis.fetch = savedFetch;
-console.log('✔ 空教室过期缓存横幅自检通过');
+console.log('✔ 更多功能与空教室查询页自检通过');
 
 console.log('✔ client.js 自检通过');
 console.log(`  槽位：${registrations.map((row) => row.slot).join(', ')}`);
