@@ -43,6 +43,8 @@ const GUIDANCE = `
 - hita_news      今日哈工大的公告公示、新闻快讯与新闻网各栏目。
 - hita_curriculum 培养方案与学分进度（只读）：get 读上次成功结果，refresh 从教务刷新，
   gaps 只给还没修满的类别与课组（按剩余学分降序）。做选课建议前先取 gaps。
+- hita_advising 选课建议（只读，不提交选课）：candidates 列候选，suggest 按学分缺口、
+  时间地点冲突、学分效率与余量排序，conflicts 只列与当前课表/已选冲突的候选。
 - hita_update_check  只读查询插件是否有新版本（含兼容性与 Release 链接）。它不会安装、
   下载或重启；用户问「插件要不要更新」时用它，安装仍由用户通过 plugin_manager 完成。
 
