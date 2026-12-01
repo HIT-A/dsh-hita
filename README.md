@@ -16,7 +16,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.7.0** — 新增学分进度与培养方案（2026-12-01） |
+| 插件版本 | **1.8.0** — 新增只读的选课建议（2026-12-01） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -191,6 +191,26 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
 > 尚未在真实本部教务上跑通。上游代码把这一组接口标注为深圳 Web 教务
 > （`ShenzhenCredit*`）；issue 指定的是本部链路，实际校区归属需要维护者用真实会话确认。
 
+## 选课建议（只读）
+
+新工具 `hita_advising` 读选课模块 `/Xsxk/` 的候选与已选课程，结合培养方案缺口与当前课表：
+
+- `candidates`：列候选（可按开课学院 / 性质 / 关键字 / 学分 / 校区过滤）
+- `suggest`：按「补学分缺口 → 时间不冲突 → 地点可衔接 → 学分效率 → 余量」排序，
+  每条带可解释理由；与已有课程、已选课程或考试时间重叠的候选**硬过滤**，理由里点名撞了哪门
+- `conflicts`：只列与当前安排冲突的候选
+
+**只读边界**：本功能不提交选课。`/Xsxk/` 的提交接口不在本 issue 范围（不可逆写操作要单独讨论
+二次确认）。整个查询过程不写 `state.json`，只有网关轮换的 Cookie 回存 `session.json`。
+
+楼栋识别在 `lib/campus-map.js`。**只录了楼名，没有坐标**：同楼能判定「衔接无压力」，
+不同楼与未知楼栋统一标 `unknown`，不会用 0 或猜测的距离；跨校区（本部 / 深圳 / 威海）
+明确标出并提示预留往返时间。
+
+> **未实测 / 校区归属待确认**：`/Xsxk/` 这一组接口在上游参考实现里属于深圳 Web 教务；
+> issue 指定的是本部链路。本实现复用本部会话与 `/Xsxk/` 路径，真实校区归属需要维护者确认。
+> `/zxjh/queryZxkc` 是本部旧版 HTML 执行计划，与本组 JSON 接口不是同一套协议，未混用。
+
 ## 空闲教室（只读）
 
 教务的「空闲教室查询」也接进来了，只读：给定日期 + 节次区间（可选教学楼），
@@ -300,7 +320,7 @@ true 跳过本地缓存真实请求一次）。工具描述里写明只读、会
 
 ## 工具
 
-`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check` · `hita_curriculum`
+`hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check` · `hita_curriculum` · `hita_advising`
 
 均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法
 （`hita_empty_rooms` 是唯一的只读联网查询）。
@@ -322,6 +342,7 @@ node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及
 node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
 node scripts/check-ics-export.mjs  # .ics 导出：RRULE / 单双周 / 拆分 / 转义 / 折行 / 导出再导入
 node scripts/check-curriculum.mjs  # 培养方案：纯解析、假教务端到端、失败分级与缺口排序
+node scripts/check-advising.mjs   # 选课建议：解析、冲突、楼栋 unknown、排序、假教务、只读边界
 ```
 
 `npm run check` 会把这些自检串起来跑。改了 Host 半边要重启宿主进程才生效，

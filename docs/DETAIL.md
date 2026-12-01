@@ -27,7 +27,7 @@
 
 ## 给智能体的能力
 
-十个工具，与页面用同一份数据、同一套周次与节次算法：
+十一个工具，与页面用同一份数据、同一套周次与节次算法：
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
@@ -38,6 +38,7 @@
 - `hita_courses` — 课程读写，以及联网从教务导入（用已保存的会话）
 - `hita_news` — 今日哈工大六栏目，可刷新、可过滤
 - `hita_curriculum` — 培养方案与学分进度（只读，`get` / `refresh` / `gaps`）
+- `hita_advising` — 选课候选 / 建议 / 冲突（**只读，不提交选课**）
 - `hita_update_check` — 只读查询插件是否有新版本（含兼容性、Release 链接与安装提示），不会安装
 
 装好后对智能体说「今天考试几点」「我这学期考得怎么样」「今天下午 5-6 节哪间教室空着」
@@ -535,6 +536,42 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 > 上游参考实现把同一组接口命名为 `ShenzhenCredit*`，并把入口限制在深圳 Web 教务；
 > issue 指定的是本部链路，需要在真实本部会话上确认接口确实存在，否则应把功能显式限制到
 > 实际校区并在页面上写清楚，而不是让用户看到 `parse-error`。
+
+### 选课建议（只读）
+
+`hita_advising` 读选课模块的候选与已选课程，结合培养方案缺口与当前课表给出建议。
+**不提交选课**：实现里没有 `/Xsxk/addGouwuche` 或任何写请求；不可逆的选课提交要单独讨论。
+
+| 用途 | 接口（POST 表单，`sf_request_type=ajax`） | 说明 |
+|---|---|---|
+| 当前选课学期 | `/Xsxk/queryXkdqXnxq` | `p_pylx` → `p_xn` / `p_xq` |
+| 已选课程 + 选课池 | `/Xsxk/queryYxkc` | `p_xkfsdm=yixuan`；响应带 `yxkcList` 与 `xkgzszList` |
+| 候选课程 | `/Xsxk/queryKxrw` | 每个池先 `queryYxkc` 初始化，再按 `pageNum/pageSize` 翻页；响应 `kxrwList.list` |
+
+候选课程的时间来自 `pkjgmx` HTML 片段或结构化 `sksjList`，解析为
+`slots: [{dayOfWeek, beginSection, sectionCount, weeks}]`。解析不出的候选保留，
+但会明确标「时间未知，冲突未确认」，不会静默当成无冲突。
+
+冲突检测（`lib/advising.js`）：
+
+- 两段时间冲突 = 同一天 ∧ 节次区间相交 ∧ 周次相交；现有课程、已选课程与考试都算占用；
+- 服务端 `sfkct` / `ctkcxx` 标记优先，命中即硬过滤；
+- 硬过滤的候选进 `excluded`，理由里点名撞了哪门课、哪几节；
+- `conflictsInWeek(state, week)` 是课表内部冲突检测的共用实现，返回两两重叠的课程。
+
+排序：命中未修满课组 / 类别（最高权重）→ 不与已有安排冲突（硬条件）→ 地点可衔接
+（`lib/campus-map.js`）→ 学分效率（credits / 每周节数）→ 余量（过低标「可能选不上」）。
+
+楼栋规则：`lib/campus-map.js` 只录了楼名，**坐标留空**。同楼 → `same-building`；
+同校区不同楼、未知楼栋 → `unknown`（附「楼栋间距未录入」）；明确校区不同 → `cross-campus`，
+提示预留往返时间。不猜距离，也不把 unknown 当同楼。
+
+失败分级与培养方案一致；`semester` 格式错误是 `bad-request`。整个查询只读，
+不写 `state.json`，只有网关轮换的 Cookie 回存 `session.json`。
+
+> **未实测 / 校区归属待确认**：`/Xsxk/` 这组接口在上游参考实现里属于深圳 Web 教务；
+> issue 指定的是本部链路。实现复用本部会话与 `/Xsxk/` 路径，真实校区需维护者确认。
+> `/zxjh/queryZxkc` 是本部旧版 HTML 执行计划，与本组 JSON 接口不是同一套协议，未混用。
 
 ### 空闲教室（只读）
 
