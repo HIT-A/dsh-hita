@@ -621,6 +621,12 @@ window.__ModuleLoader__.load({
 }
 .hta-gpa-label { font-size: 11px; color: var(--dsw-alias-label-secondary); }
 .hta-buckets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+/* 成绩页与学分进度的统计块：数值在上、标签在下。 */
+.hta-metrics { display: flex; gap: 20px; flex-wrap: wrap; margin: 6px 0 4px; }
+.hta-metric { display: flex; flex-direction: column; gap: 1px; min-width: 88px; }
+.hta-metric-value { font-size: 20px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.hta-metric-label { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.hta-metric-hint { font-size: 10.5px; color: var(--dsw-alias-label-secondary); }
 
 /* ---------------------------------------------------------------- 表单单 */
 .hta-form { display: grid; gap: 10px; }
@@ -1370,6 +1376,23 @@ window.__ModuleLoader__.load({
       'label.scoreFinal': '期末',
       'label.scoreComponents': '分项',
       'label.officialGpa': '总学分绩',
+      'label.curriculum': '学分进度',
+      'label.curriculumSub': '培养方案要求与已修学分',
+      'label.curriculumEmpty': '还没有读取培养方案。点右上角「读取学分进度」，用已登录的教务会话读一次。',
+      'label.curriculumRefresh': '读取学分进度',
+      'label.curriculumRefreshing': '正在读取…',
+      'label.curriculumTotal': '总学分',
+      'label.curriculumCompleted': '已修学分',
+      'label.curriculumCategories': '学分类别',
+      'label.curriculumGroups': '培养课组',
+      'label.curriculumSource': '数据来自',
+      'label.curriculumRemaining': '还差 {n}',
+      'label.curriculumRemainingLabel': '剩余学分',
+      'label.curriculumPassed': '已修满',
+      'label.curriculumCourses': '课程 {a}/{b}',
+      'label.curriculumUnknown': '要求未知',
+      'label.curriculumKeepLast': '刷新失败，下面是上一次成功结果',
+      'label.curriculumCredits': '学分',
       'label.officialRank': '专业排名',
       'label.termGpa': '本学期学分绩',
       'label.termRank': '本学期排名',
@@ -1732,6 +1755,23 @@ window.__ModuleLoader__.load({
       'label.scoreFinal': 'Final',
       'label.scoreComponents': 'Breakdown',
       'label.officialGpa': 'Overall GPA score',
+      'label.curriculum': 'Credit progress',
+      'label.curriculumSub': 'Degree requirements vs completed credits',
+      'label.curriculumEmpty': 'No curriculum loaded yet. Use "Load credit progress" with a signed-in registrar session.',
+      'label.curriculumRefresh': 'Load credit progress',
+      'label.curriculumRefreshing': 'Loading…',
+      'label.curriculumTotal': 'Required credits',
+      'label.curriculumCompleted': 'Completed credits',
+      'label.curriculumCategories': 'Credit categories',
+      'label.curriculumGroups': 'Curriculum groups',
+      'label.curriculumSource': 'Data from',
+      'label.curriculumRemaining': '{n} remaining',
+      'label.curriculumRemainingLabel': 'Credits remaining',
+      'label.curriculumPassed': 'Complete',
+      'label.curriculumCourses': 'Courses {a}/{b}',
+      'label.curriculumUnknown': 'Requirement unknown',
+      'label.curriculumKeepLast': 'Refresh failed; showing the last successful result',
+      'label.curriculumCredits': 'credits',
       'label.officialRank': 'Major rank',
       'label.termGpa': 'Term GPA score',
       'label.termRank': 'Term rank',
@@ -2079,7 +2119,7 @@ window.__ModuleLoader__.load({
       '/timetable', '/timetable/update', '/timetable/delete', '/timetable/active',
       '/plan', '/plan/toggle', '/plan/delete',
       '/goal', '/goal/status', '/goal/delete',
-      '/news/refresh',
+      '/news/refresh', '/curriculum/refresh',
       '/import', '/import/confirm', '/import/discard', '/import/session', '/import/ics', '/import/file', '/import/json',
       '/login/start', '/login/nudge', '/login/cancel',
       '/logout', '/snapshot/restore',
@@ -3573,9 +3613,142 @@ window.__ModuleLoader__.load({
         })));
     }
 
+    /**
+     * 学分进度卡片。数据在 `snapshot.state.curriculum`，只读；
+     * 「读取学分进度」走 POST /curriculum/refresh，失败保留上一次结果并给出原因。
+     */
+    function CurriculumCard({ curriculum, busy, message, onRefresh }) {
+      const numText = (value) => (typeof value === 'number' ? String(value) : '—');
+      const totalRequired = typeof curriculum?.totalRequired === 'number' ? curriculum.totalRequired : null;
+      const totalCompleted = typeof curriculum?.totalCompleted === 'number' ? curriculum.totalCompleted : null;
+      const totalRemaining = typeof curriculum?.totalRemaining === 'number'
+        ? curriculum.totalRemaining
+        : (totalRequired !== null && totalCompleted !== null ? Math.max(0, totalRequired - totalCompleted) : null);
+      const percent = totalRequired !== null && totalRequired > 0 && totalCompleted !== null
+        ? Math.round((totalCompleted / totalRequired) * 100)
+        : 0;
+      const hasData = curriculum !== null && curriculum !== undefined && String(curriculum.fetchedAt ?? '') !== '';
+
+      const refreshButton = h('button', {
+        type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+        disabled: busy === true,
+        onClick: onRefresh,
+      }, busy === true ? T('label.curriculumRefreshing') : T('label.curriculumRefresh'));
+
+      if (!hasData) {
+        return h(Card, {
+          title: T('label.curriculum'),
+          sub: T('label.curriculumSub'),
+          actions: refreshButton,
+        },
+          message ? h('div', { className: 'hta-exam-info', style: { color: 'var(--dsw-alias-state-warn-primary)', marginBottom: 8 } }, message) : null,
+          h('div', { className: 'hta-empty' }, T('label.curriculumEmpty')));
+      }
+
+      const categoryRows = (curriculum.categories ?? []).map((category) => {
+        const required = typeof category.required === 'number' ? category.required : null;
+        const completed = typeof category.completed === 'number' ? category.completed : 0;
+        const remaining = typeof category.remaining === 'number'
+          ? category.remaining
+          : (required !== null ? Math.max(0, required - completed) : null);
+        const value = required !== null && required > 0 ? Math.round((completed / required) * 100) : 0;
+        return h('div', { key: category.id || category.name, style: { padding: '6px 0', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline' } },
+            h('span', { style: { flex: '1 1 auto', fontSize: 12.5 } }, category.name),
+            h('span', { className: 'hta-mono hta-muted' }, `${completed} / ${numText(required)}`),
+            category.passed === true
+              ? h(Chip, { tone: 'ok' }, T('label.curriculumPassed'))
+              : (remaining !== null
+                ? h(Chip, { tone: 'warn' }, T('label.curriculumRemaining').replace('{n}', String(remaining)))
+                : h(Chip, null, T('label.curriculumUnknown')))),
+          h('div', { style: { marginTop: 4 } }, h(Progress, { value })));
+      });
+
+      const groupRows = (curriculum.groups ?? []).map((group) => {
+        const required = typeof group.required === 'number' ? group.required : null;
+        const completed = typeof group.completed === 'number' ? group.completed : 0;
+        const remaining = required !== null ? Math.max(0, required - completed) : null;
+        const unfinished = group.passed !== true;
+        return h('div', {
+          key: group.id,
+          style: {
+            padding: '5px 0',
+            borderTop: '1px solid var(--dsw-alias-border-l1)',
+            paddingLeft: Math.min(6, group.depth) * 14,
+            borderLeft: unfinished && remaining !== null && remaining > 0
+              ? '2px solid var(--dsw-alias-state-warn-primary)'
+              : undefined,
+          },
+        },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline' } },
+            h('span', { style: { flex: '1 1 auto', fontSize: 12.5 } }, group.name),
+            h('span', { className: 'hta-mono hta-muted' },
+              `${completed} / ${numText(required)} ${T('label.curriculumCredits')}`
+              + (typeof group.requiredCourses === 'number'
+                ? ` · ${T('label.curriculumCourses').replace('{a}', String(group.completedCourses ?? 0)).replace('{b}', String(group.requiredCourses))}`
+                : '')),
+            group.passed === true
+              ? h(Chip, { tone: 'ok' }, T('label.curriculumPassed'))
+              : (remaining !== null && remaining > 0
+                ? h(Chip, { tone: 'warn' }, T('label.curriculumRemaining').replace('{n}', String(remaining)))
+                : (group.passed === null ? h(Chip, null, T('label.curriculumUnknown')) : null))),
+          group.courses.length > 0
+            ? h('div', { className: 'hta-exam-info', style: { marginTop: 2 } },
+              group.courses.map((course) => `${course.name}${course.completed ? ' ✓' : ''}`).join(' · '))
+            : null);
+      });
+
+      return h(Card, {
+        title: T('label.curriculum'),
+        sub: T('label.curriculumSub'),
+        actions: refreshButton,
+      },
+        message
+          ? h('div', { className: 'hta-exam-info', style: { color: 'var(--dsw-alias-state-warn-primary)', marginBottom: 8 } },
+            `${T('label.curriculumKeepLast')}：${message}`)
+          : null,
+        h('div', { className: 'hta-metrics' },
+          h('div', { className: 'hta-metric' },
+            h('span', { className: 'hta-metric-value' }, numText(totalCompleted)),
+            h('span', { className: 'hta-metric-label' }, T('label.curriculumCompleted'))),
+          h('div', { className: 'hta-metric' },
+            h('span', { className: 'hta-metric-value' }, numText(totalRequired)),
+            h('span', { className: 'hta-metric-label' }, T('label.curriculumTotal'))),
+          h('div', { className: 'hta-metric' },
+            h('span', { className: 'hta-metric-value' }, numText(totalRemaining)),
+            h('span', { className: 'hta-metric-label' }, T('label.curriculumRemainingLabel'))),
+        ),
+        totalRequired !== null ? h('div', { style: { margin: '4px 0 10px' } }, h(Progress, { value: percent })) : null,
+        h('div', { className: 'hta-ws-head' }, T('label.curriculumCategories')),
+        categoryRows.length === 0 ? h('div', { className: 'hta-empty' }, '—') : h('div', null, categoryRows),
+        h('div', { className: 'hta-ws-head', style: { marginTop: 10 } }, T('label.curriculumGroups')),
+        groupRows.length === 0 ? h('div', { className: 'hta-empty' }, '—') : h('div', null, groupRows),
+        (curriculum.notices ?? []).length > 0
+          ? h('div', { className: 'hta-exam-info', style: { marginTop: 8 } }, curriculum.notices.map((notice) => `注意：${notice}`).join(' '))
+          : null,
+        h('div', { className: 'hta-exam-info', style: { marginTop: 6 } },
+          `${T('label.curriculumSource')} ${fmtStamp(curriculum.fetchedAt)} · 教务培养方案查询（只读）`));
+    }
+
     function ExamsPage({ snapshot, onEdit }) {
       const state = snapshot.state;
       const stats = snapshot.today.scoreStats ?? { count: 0, counted: 0, groups: [], buckets: {} };
+      const [curriculumBusy, setCurriculumBusy] = useState(false);
+      const [curriculumMessage, setCurriculumMessage] = useState('');
+      const refreshCurriculum = () => {
+        if (curriculumBusy) return;
+        setCurriculumBusy(true);
+        setCurriculumMessage('');
+        api('/curriculum/refresh', {})
+          .then((result) => {
+            if (result?.ok !== true) {
+              setCurriculumMessage(`[${String(result?.reason ?? 'failed')}] ${String(result?.message ?? '')}`.trim());
+            }
+            return hita.load();
+          })
+          .catch((problem) => setCurriculumMessage(String(problem?.message ?? problem)))
+          .finally(() => setCurriculumBusy(false));
+      };
 
       /* 考试按「未来 / 已考 / 日期未识别」三段，成绩按学期分组。
          考试同样只取当前课表那一份 —— 否则切课表后考试页还是旧数据。 */
@@ -3761,10 +3934,18 @@ window.__ModuleLoader__.load({
         termBar,
         scoreBody);
 
+      const curriculumCard = h(CurriculumCard, {
+        curriculum: state.curriculum ?? null,
+        busy: curriculumBusy,
+        message: curriculumMessage,
+        onRefresh: refreshCurriculum,
+      });
+
       return h('div', { className: 'hta-scroll' },
         h('div', { className: 'hta-grid hta-col-2' },
           h('div', { className: 'hta-grid', style: { gap: 14 } }, examCard),
-          h('div', { className: 'hta-grid', style: { gap: 14 } }, scoreCard)));
+          h('div', { className: 'hta-grid', style: { gap: 14 } }, scoreCard)),
+        h('div', { style: { marginTop: 14 } }, curriculumCard));
     }
 
     /* -------------------------------------------------------------- 计划 */

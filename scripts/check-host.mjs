@@ -48,7 +48,7 @@ const store = createStore();
 assert.equal(store.info().dir, join(sandbox, 'hita'), '数据目录应落在 profile 下');
 const blank = await store.read();
 assert.deepEqual(blank.courses, [], '空状态没有课');
-assert.equal(blank.schemaVersion, 3, '空状态带 schemaVersion');
+assert.equal(blank.schemaVersion, 4, '空状态带 schemaVersion');
 ok('存储初始化', store.info().rule);
 
 const written = await store.update((state) => {
@@ -171,7 +171,7 @@ const defs = buildToolDefs(actions, () => actions.readState());
 const byName = Object.fromEntries(defs.map((definition) => [definition.name, definition]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  ['hita_courses', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule', 'hita_update_check'],
+  ['hita_courses', 'hita_curriculum', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule', 'hita_update_check'],
   '工具目录不对',
 );
 
@@ -350,6 +350,21 @@ ok('工具 hita_schedule', '第 1 周');
     });
     assert.equal(JSON.parse(forceBody).args.force, true, 'force=1 应映射成 force:true');
     ok('GET /api/hita/empty-rooms?force=1', 'force 透传');
+
+    // 培养方案：GET 只读返回「还没读取」；POST refresh 没有会话时报 no-cookie，不能改状态。
+    const curriculumRoute = await callRoute('GET', '/api/hita/curriculum');
+    assert.equal(curriculumRoute.status, 200);
+    assert.equal(curriculumRoute.json.ok, false);
+    assert.equal(curriculumRoute.json.reason, 'empty');
+    const refreshRoute = await callRoute('POST', '/api/hita/curriculum/refresh');
+    assert.equal(refreshRoute.status, 200);
+    assert.equal(refreshRoute.json.reason, 'no-cookie');
+    const afterCurriculum = await readFile(stateFile, 'utf8');
+    assert.equal(afterCurriculum, before, '培养方案读接口不能改 state.json');
+    const curriculumTool = await byName.hita_curriculum.execute({ action: 'get' }, {});
+    assert.equal(curriculumTool.data.reason, 'empty');
+    assert.ok(curriculumTool.text.includes('还没有'), '没数据时工具应说还没读取');
+    ok('培养方案路由 / 工具', 'GET empty · POST no-cookie · 状态未变');
   } finally {
     if (savedHome !== undefined) { process.env.HOME = savedHome; process.env.USERPROFILE = savedHome; }
   }
@@ -2232,7 +2247,7 @@ const legacy = normalizeState({ schemaVersion: 0, courses: [{ name: '旧课' }],
 assert.equal(legacy.courses.length, 1);
 assert.equal(legacy.courses[0].dayOfWeek, 1, '缺字段回落默认');
 assert.equal(legacy.courses[0].weeks.length, 30, '缺 weeks 视为全周');
-assert.equal(legacy.schemaVersion, 3, '迁移后版本升级');
+assert.equal(legacy.schemaVersion, 4, '迁移后版本升级');
 assert.deepEqual(legacy.scores, [], '旧结构没有 scores 时应给空数组而不是 undefined');
 assert.equal(legacy.scoreSummary.weightedAverage, '', '旧结构没有 scoreSummary 时应给空壳');
 ok('旧结构迁移');

@@ -41,6 +41,8 @@ const GUIDANCE = `
 - hita_goals     目标的读与写，支持关键结果清单。
 - hita_courses   课表课程的读与写，以及拉起浏览器登录教务后联网导入课表/考试/成绩（本部本科/本部研究生/深圳/威海四个校区，import 时用 campus 指定）。
 - hita_news      今日哈工大的公告公示、新闻快讯与新闻网各栏目。
+- hita_curriculum 培养方案与学分进度（只读）：get 读上次成功结果，refresh 从教务刷新，
+  gaps 只给还没修满的类别与课组（按剩余学分降序）。做选课建议前先取 gaps。
 - hita_update_check  只读查询插件是否有新版本（含兼容性与 Release 链接）。它不会安装、
   下载或重启；用户问「插件要不要更新」时用它，安装仍由用户通过 plugin_manager 完成。
 
