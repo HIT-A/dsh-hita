@@ -180,7 +180,7 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
 接口：`GET /api/hita/curriculum`（读上一次成功结果）、`POST /api/hita/curriculum/refresh`
 （联网刷新一次）。会话复用「导入」里已经登录的本部本科教务，不另起登录。
 
-工具：`hita_curriculum` · `hita_advising`，`action` 取 `get` / `refresh` / `gaps`。
+工具：`hita_curriculum`，`action` 取 `get` / `refresh` / `gaps`。
 `gaps` 只返回还没修满的类别与课组，按剩余学分降序，是选课建议的输入。
 
 失败分级与空闲教室一致：`no-cookie` / `session-expired` / `gateway-login` /
