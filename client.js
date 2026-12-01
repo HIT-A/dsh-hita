@@ -667,6 +667,66 @@ window.__ModuleLoader__.load({
   font-weight: 600;
 }
 
+/* ---------------------------------------------------------------- 空教室 */
+.hta-emptyrooms-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.hta-emptyrooms-form .hta-field { flex: 1 1 72px; min-width: 68px; }
+.hta-emptyrooms-form .hta-emptyrooms-wide { flex: 2 1 130px; }
+.hta-emptyrooms-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  padding-bottom: 1px;
+}
+.hta-emptyrooms-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, #b8860b);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b8860b) 9%, transparent);
+}
+.hta-emptyrooms-banner-text { flex: 1 1 auto; font-weight: 600; }
+.hta-emptyrooms-meta {
+  margin: 9px 0 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+.hta-emptyrooms-note {
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.hta-emptyrooms-error {
+  margin-top: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-state-error-primary);
+}
+.hta-emptyrooms-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hta-emptyrooms-room {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  font-size: 12.5px;
+}
+.hta-emptyrooms-room-name { flex: 1 1 auto; }
+
 /* ---------------------------------------------------------------- 弹层 */
 .hta-modal-mask {
   position: fixed;
@@ -1303,6 +1363,22 @@ window.__ModuleLoader__.load({
       'label.hide': '收起',
       'label.snapshotAt': '时间',
       'label.snapshotWhat': '内容',
+      'label.emptyRooms': '空教室',
+      'label.emptyRoomsSub': '只读 · 教务会话过期时用最近缓存',
+      'label.emptyRoomsBegin': '起始节',
+      'label.emptyRoomsEnd': '结束节',
+      'label.emptyRoomsBuilding': '教学楼',
+      'label.emptyRoomsBuildingHint': '留空查全部教学楼',
+      'label.emptyRoomsQuery': '查询',
+      'label.emptyRoomsForce': '强制刷新',
+      'label.emptyRoomsBusy': '查询中…',
+      'label.emptyRoomsEmpty': '这个时段没有空闲教室',
+      'label.emptyRoomsExpired': '教务会话已过期 · 数据来自 {date}',
+      'label.emptyRoomsRelogin': '重新登录',
+      'label.emptyRoomsCachedAt': '缓存数据 · 抓取于 {time}',
+      'label.emptyRoomsLiveAt': '实时数据 · 抓取于 {time}',
+      'label.emptyRoomsError': '查询失败：{message}',
+      'label.emptyRoomsCapacity': '{n} 人',
     };
     const en = {
       title: 'HITA',
@@ -1613,6 +1689,22 @@ window.__ModuleLoader__.load({
       'label.hide': 'Hide',
       'label.snapshotAt': 'When',
       'label.snapshotWhat': 'Contents',
+      'label.emptyRooms': 'Empty rooms',
+      'label.emptyRoomsSub': 'Read-only · falls back to the latest cache when the registrar session expires',
+      'label.emptyRoomsBegin': 'From section',
+      'label.emptyRoomsEnd': 'To section',
+      'label.emptyRoomsBuilding': 'Building',
+      'label.emptyRoomsBuildingHint': 'Leave empty for all buildings',
+      'label.emptyRoomsQuery': 'Search',
+      'label.emptyRoomsForce': 'Force refresh',
+      'label.emptyRoomsBusy': 'Searching…',
+      'label.emptyRoomsEmpty': 'No empty rooms in this slot',
+      'label.emptyRoomsExpired': 'Registrar session expired · data from {date}',
+      'label.emptyRoomsRelogin': 'Sign in again',
+      'label.emptyRoomsCachedAt': 'Cached · fetched {time}',
+      'label.emptyRoomsLiveAt': 'Live · fetched {time}',
+      'label.emptyRoomsError': 'Search failed: {message}',
+      'label.emptyRoomsCapacity': '{n} seats',
     };
 
     /** 节次时间表（本部）。与服务端 lib/store.js 同一份数据，只用于画左侧轴。 */
@@ -2261,6 +2353,122 @@ window.__ModuleLoader__.load({
         }));
     }
 
+    /**
+     * 今日页的「空教室」卡片。
+     *
+     * 只读查询；命中过期缓存时在卡片顶部显示横幅并给「重新登录」入口。
+     * 日期标签直接用后端 `dataFrom.fetchedAt`，与工具 / HTTP 口径一致。
+     * 没有会话但有缓存时后端会回落缓存，这里同样显示来源与抓取日期。
+     */
+    function EmptyRoomCard({ snapshot, onLogin }) {
+      const today = String(snapshot?.today?.now ?? '');
+      const [date, setDate] = useState(today);
+      const [beginSection, setBeginSection] = useState(5);
+      const [endSection, setEndSection] = useState(6);
+      const [building, setBuilding] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [result, setResult] = useState(null);
+      const [error, setError] = useState('');
+
+      const run = (force) => {
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        const params = new URLSearchParams({
+          date,
+          begin: String(beginSection),
+          end: String(endSection),
+          campus: 'benbu',
+        });
+        if (building.trim() !== '') params.set('building', building.trim());
+        if (force) params.set('force', '1');
+        api(`/empty-rooms?${params.toString()}`)
+          .then((payload) => { setResult(payload); })
+          .catch((problem) => { setResult(null); setError(String(problem?.message ?? problem)); })
+          .finally(() => { setBusy(false); });
+      };
+
+      const fetchedAt = String(result?.dataFrom?.fetchedAt ?? result?.checkedAt ?? '');
+      const fetchedDate = fetchedAt.slice(0, 10);
+      const fetchedTime = fetchedAt === '' ? '' : `${fetchedDate} ${fetchedAt.slice(11, 16)}`;
+      const fromCache = result?.ok === true && result.source === 'cache';
+      const expired = fromCache && result.sessionExpired === true;
+      const notice = fromCache ? String(result.notice ?? '') : '';
+
+      const banner = expired
+        ? h('div', { className: 'hta-emptyrooms-banner' },
+          h('span', { className: 'hta-emptyrooms-banner-text' },
+            T('label.emptyRoomsExpired').replace('{date}', fetchedDate)),
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onLogin,
+          }, T('label.emptyRoomsRelogin')))
+        : null;
+
+      const sections = Array.from({ length: 12 }, (_, i) => i + 1);
+      const sectionField = (value, onChange, label) => h(Field, { label },
+        h('select', {
+          className: 'hta-select', value,
+          onChange: (event) => onChange(Number(event.target.value)),
+        }, sections.map((n) => h('option', { key: n, value: n }, String(n)))));
+
+      const form = h('div', { className: 'hta-emptyrooms-form' },
+        h(Field, { label: T('label.planDate') },
+          h('input', {
+            className: 'hta-input', type: 'date', value: date,
+            onChange: (event) => setDate(event.target.value),
+          })),
+        sectionField(beginSection, setBeginSection, T('label.emptyRoomsBegin')),
+        sectionField(endSection, setEndSection, T('label.emptyRoomsEnd')),
+        h('label', { className: 'hta-field hta-emptyrooms-wide' },
+          h('span', { className: 'hta-field-label' }, T('label.emptyRoomsBuilding')),
+          h('input', {
+            className: 'hta-input', value: building, placeholder: T('label.emptyRoomsBuildingHint'),
+            onChange: (event) => setBuilding(event.target.value),
+          })),
+        h('div', { className: 'hta-emptyrooms-actions' },
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+            disabled: busy, onClick: () => run(false),
+          }, busy ? T('label.emptyRoomsBusy') : T('label.emptyRoomsQuery')),
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-size': 'sm',
+            disabled: busy, onClick: () => run(true),
+          }, T('label.emptyRoomsForce'))));
+
+      let body = null;
+      if (error !== '') {
+        body = h('div', { className: 'hta-emptyrooms-error' },
+          T('label.emptyRoomsError').replace('{message}', error));
+      } else if (result !== null) {
+        if (result.ok !== true) {
+          body = h('div', { className: 'hta-emptyrooms-error' },
+            String(result.message ?? result.reason ?? ''));
+        } else {
+          const meta = T(fromCache ? 'label.emptyRoomsCachedAt' : 'label.emptyRoomsLiveAt')
+            .replace('{time}', fetchedTime);
+          body = h('div', null,
+            h('div', { className: 'hta-emptyrooms-meta' }, meta),
+            fromCache && !expired && notice !== ''
+              ? h('div', { className: 'hta-emptyrooms-note' }, notice)
+              : null,
+            result.count === 0
+              ? h(Empty, null, T('label.emptyRoomsEmpty'))
+              : h('div', { className: 'hta-emptyrooms-rooms' },
+                result.rooms.map((room) => h('div', {
+                  key: room.name, className: 'hta-emptyrooms-room',
+                },
+                  h('span', { className: 'hta-emptyrooms-room-name' }, room.name),
+                  room.capacity === null
+                    ? null
+                    : h('span', { className: 'hta-tag' },
+                      T('label.emptyRoomsCapacity').replace('{n}', String(room.capacity)))))));
+        }
+      }
+
+      return h(Card, { title: T('label.emptyRooms'), sub: T('label.emptyRoomsSub') },
+        banner, form, body);
+    }
+
     function TodayPage({ snapshot, onEdit, onPreviewReady, update, updateBusy, onCheckUpdate, onOpenUpdate }) {
       const today = snapshot.today;
       const state = snapshot.state;
@@ -2447,6 +2655,11 @@ window.__ModuleLoader__.load({
         onPreviewReady: onPreviewReady,
       }));
 
+      const emptyRoomCard = h(EmptyRoomCard, {
+        snapshot,
+        onLogin: () => onEdit({ kind: 'import' }),
+      });
+
       const versionCard = h(VersionCard, {
         version: snapshot.version,
         update,
@@ -2456,7 +2669,7 @@ window.__ModuleLoader__.load({
       });
 
       const left = h('div', { className: 'hta-grid', style: { gap: 14 } }, courseCard, planCard, weekCard);
-      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, goalsCard, examCard, importCard, versionCard);
+      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, emptyRoomCard, goalsCard, examCard, importCard, versionCard);
 
       return h('div', { className: 'hta-scroll' },
         hero,
@@ -5356,6 +5569,8 @@ window.__ModuleLoader__.load({
         parseWeeks, compactWeeks, api, hita, countdown,
         sectionOfClock, examSpanOf,
         pages: { TodayPage, WeekPage, ExamsPage, PlansPage, NewsPage },
+        /** 空教室卡片：自检要能断言过期缓存横幅与重新登录入口。 */
+        EmptyRoomCard,
         /** 弹层也导出：自检要能断言「改名 / 删除」按钮真的画出来了。 */
         dialogs: { TimetableDialog, PreviewDialog },
         /** 更新横幅：自检要能断言「有更新才出现」「兼容性文案」与「没有安装按钮」。 */

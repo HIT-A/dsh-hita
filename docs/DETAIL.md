@@ -466,7 +466,7 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 ### 空闲教室（只读）
 
 给定日期 + 节次区间（可选教学楼），从本部旧版教务读回该时段没有课安排的教室；
-只读开放给 agent 工具与 HTTP，不写任何教务数据。
+只读开放给 agent 工具、HTTP 与今日页的「空教室」卡片。
 
 **并发查楼与性能**
 
@@ -528,25 +528,58 @@ GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&force=1
   "ok": true, "date": "2026-12-01", "beginSection": 5, "endSection": 6,
   "timeRange": "13:45-15:30",
   "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
-  "count": 1, "source": "jwts", "fetchedAt": "2026-12-01T05:30:00.000Z",
-  "checkedAt": "2026-12-01T05:30:00.000Z", "cached": false
+  "count": 1, "dataSource": "jwts",
+  "source": "live", "cached": false, "stale": false, "sessionExpired": false,
+  "fetchedAt": "2026-12-01T05:30:00.000Z", "checkedAt": "2026-12-01T05:30:00.000Z",
+  "dataFrom": {
+    "fetchedAt": "2026-12-01T05:30:00.000Z", "queryDate": "2026-12-01",
+    "campus": "benbu", "sessionSavedAt": "2026-12-01T04:50:00.000Z"
+  },
+  "ageSeconds": 0
 }
 ```
 
-`checkedAt` 是数据首次抓取时间（缓存命中时不变），`cached` 表示本次是否来自进程内缓存；
-`fetchedAt` 为兼容保留，与 `checkedAt` 同值。部分失败时还会带
+`source` 必有且只有两种值：`live` = 本次真的请求了教务，`cache` = 来自内存或落盘缓存；
+**`source` 缺省视为 bug**。`fetchedAt` / `checkedAt` 是数据抓取时间（缓存命中时不变），
+`dataFrom` 固定给出 `fetchedAt` / `queryDate` / `campus` / `sessionSavedAt`。
+只要 `source:cache`，就一定带 `dataFrom.fetchedAt` 与可直接展示的 `notice`（日期精确到
+分钟）：会话有效 + TTL 内命中时 `stale:false`；会话过期 / 网关失效 / 断网 / 没有会话
+回落时 `stale:true`，会话过期回落再置 `sessionExpired:true`。`cached` 保留给旧调用方，
+判断来源请优先看 `source`。部分失败时还会带
 `failedBuildings: [{ building, reason, message }]` 与对应的 `warnings` 文本。
+
+**落盘缓存**
+
+- 成功结果写入 `empty-rooms-cache.json`（与 `state.json` 同一数据目录，独立文件，
+  **不并进 `state.json`**；临时文件 + rename 原子写）。数据目录按
+  `DSH_PROFILE_DIR` → `~/.dsh/profiles/<DSH_PROFILE>/hita` → `~/.dsh/hita` 解析。
+- 单栋 / 指定教学楼 TTL 60 秒，全部教学楼 10 分钟。TTL 内命中直接应答、不再请求教务；
+  页面进程重启后依然从文件命中（自检里用「清空进程内缓存后仍命中」验证）。
+- 只缓存**全部教学楼都成功**的完整结果；部分失败不缓存，下一次查询会重试失败的楼。
+- 按 `fetchedAt` 保留最近 `CACHE_MAX_ENTRIES`（200）条；查询当前学期时顺手清掉其它学期
+  的条目，避免换学期后留下永远用不到的数据。
+- 缓存文件被截断 / 非法 JSON / 单条结构不合法时当无缓存（或忽略该条）处理，不抛异常；
+  下一次成功查询用新文件覆盖自愈。
+- 会话过期 / 网关登录失效 / 网络不可用 / 没有会话时，若该参数有缓存则先应答缓存，
+  `source:"cache"`、`stale:true`，`notice` 说明回落原因；没有缓存仍返回原来的
+  `ok:false` + `reason`（`session-expired` / `no-cookie` 等），**不拿空列表冒充
+  「没有空教室」**。
+- `force:true` 强制回源：成功时 `source:"live"` 并刷新缓存时间；回源失败且属于上述可回落
+  原因时改回 `source:"cache"`、`stale:true`，`notice` 写明「force 回源失败」。
+- 页面：今日页「空教室」卡片在会话过期命中缓存时，顶部显示
+  「教务会话已过期 · 数据来自 YYYY-MM-DD」与「重新登录」入口；展示缓存结果时带抓取日期
+  （精确到分钟）与来源说明，与工具 / HTTP 口径一致。
 
 HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:false` + `reason`。
 
 **只读边界**
 
-- 不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；
-- 结果只放在进程内 TTL 缓存（单栋 / 指定教学楼 60 秒，全部教学楼 10 分钟），不落盘；
-- 只缓存全部教学楼都成功的完整结果；部分失败不缓存，下一次查询会重试失败的楼；
+- 不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入、不触发登录；
+- 空教室结果只写宿主维护的独立缓存文件（原子写、条数上限、按学期清理、损坏自愈），
+  这是实现细节，不属于会话的写权限；缓存永远不并进 `state.json`；
 - `force:true` / `force=1` 跳过缓存读并真实请求一次，不改变只读语义；
-- 唯一会写文件的是网关轮换后的会话 Cookie（`session.json`），与现有导入一致；
-- 没有注册任何「空教室课表」或写接口，也没有针对空教室的 `store.update` / 快照调用。
+- 唯一会写文件的还有网关轮换后的会话 Cookie（`session.json`），与现有导入一致；
+- 没有注册任何「空教室课表」或写接口；HTTP 只有 GET。
 
 **失败原因**
 
@@ -568,8 +601,9 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 只在本部本科的链路上实现，其它校区明确返回 `unsupported-campus`。当前环境里能拿到的
 本部会话已过期（真实教务返回 401 / `页面过期`），因此**还没有用有效会话做过线上比对**；
 已用构造的教务 HTML 与本地假教务覆盖解析、参数、筛选、并发上限与结果顺序、部分失败、
-缓存 / `force` 与失败原因，仍需要一次有效会话按「3 个时段 × 2 个教学楼」核对。
-真实会话失效时返回 `session-expired`、不会退化成空数组，这一点已用真实端点验证。
+落盘缓存 / 会话过期回落 / 损坏自愈 / 条数上限 / 按学期清理与失败原因，仍需要一次有效
+会话按「3 个时段 × 2 个教学楼」核对。真实会话失效时返回 `session-expired`、不会退化成
+空数组，这一点已用真实端点验证。
 
 ### 回退
 
@@ -584,6 +618,9 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 `~/.dsh/<profile>/hita/state.json`（命中 `DSH_PROFILE_DIR` 时直接用该目录）。
 页面导入状态栏的「详情」里常显完整路径与命中的规则。写入是原子替换 + 串行队列：
 页面自动保存和智能体写入同时发生也不会留下半个 JSON。
+
+同一目录下的 `empty-rooms-cache.json` 是空闲教室的独立缓存（原子写、最近 200 条、
+按学期清理、损坏自愈），不属于 `state.json` 的业务数据；删掉它只会让下一次查询回源。
 
 ## 导入既有数据
 
@@ -627,5 +664,7 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 - 教务里还没出分的课程不会进成绩表，不会去猜一个绩点。
 - **空闲教室只支持本部本科**，且日期必须落在 `state.term` 的开学日与总周数之内；学期信息
   不准时先改学期设置或重新导入。不传 `building` 时会并发查询全部教学楼（8 栋分两波），
-  单栋失败不算整体失败；成功结果缓存 10 分钟（单栋 / 指定教学楼 60 秒），`force` 可绕过
-  缓存真实请求一次。容量读不到就是 `null`，页面里认不出的时段状态会被排除。
+  单栋失败不算整体失败；成功结果同时进内存与 `empty-rooms-cache.json`（单栋 / 指定教学楼
+  60 秒、全部教学楼 10 分钟，最近 200 条，按学期清理），`force` 可绕过缓存真实请求一次。
+  缓存命中时响应一定带 `source` / `dataFrom` / `notice`；会话过期时回落到缓存并显式标注，
+  没有缓存则如实失败。容量读不到就是 `null`，页面里认不出的时段状态会被排除。

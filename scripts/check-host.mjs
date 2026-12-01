@@ -199,6 +199,11 @@ ok('工具 hita_schedule', '第 1 周');
       'boolean',
       '工具应暴露可选 force 参数',
     );
+    const emptyRoomsDesc = String(byName.hita_empty_rooms.description ?? '');
+    assert.ok(emptyRoomsDesc.includes('source'), '工具描述必须写明 source 语义');
+    assert.ok(emptyRoomsDesc.includes('dataFrom.fetchedAt'), '工具描述必须写明缓存日期标注');
+    assert.ok(emptyRoomsDesc.includes('source 缺省视为 bug'), '工具描述必须提醒 source 缺省是 bug');
+    ok('工具 hita_empty_rooms · 描述包含缓存来源语义');
 
     // 没有会话：必须明确说 no-cookie，不能返回空列表。
     const noSession = await byName.hita_empty_rooms.execute(
@@ -209,6 +214,55 @@ ok('工具 hita_schedule', '第 1 周');
     assert.equal(noSession.data.reason, 'no-cookie', `应报 no-cookie，实际 ${noSession.data.reason}`);
     assert.ok(noSession.text.length > 8, '失败也要有可读文本');
     ok('工具 hita_empty_rooms · 无会话', noSession.data.reason);
+
+    // 没有会话但落盘缓存里有该参数：应先回应缓存并标明来源日期，而不是 no-cookie。
+    const { clearEmptyRoomsCache } = await import('../lib/empty-rooms.js');
+    const cachePath = join(sandbox, 'hita', 'empty-rooms-cache.json');
+    const cachedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const cachedStamp = `${cachedAt.slice(0, 10)} ${cachedAt.slice(11, 16)}`;
+    const currentTermCode = String((await store.read()).term.code);
+    await writeFile(cachePath, JSON.stringify({
+      version: 1,
+      savedAt: cachedAt,
+      entries: [{
+        key: [currentTermCode, '2026-12-01', '5', '6', 'benbu', '正心楼'].join('\u0000'),
+        termCode: currentTermCode,
+        fetchedAt: cachedAt,
+        ttl: 60_000,
+        dataFrom: { fetchedAt: cachedAt, queryDate: '2026-12-01', campus: 'benbu', sessionSavedAt: '2026-12-01T04:50:00.000Z' },
+        payload: {
+          ok: true, date: '2026-12-01', beginSection: 5, endSection: 6, timeRange: '13:45-15:30',
+          rooms: [{ name: '正心楼-正心102', building: '正心楼', room: '正心102', capacity: null }],
+          count: 1, dataSource: 'jwts', fetchedAt: cachedAt, checkedAt: cachedAt,
+        },
+      }],
+    }, null, 2), 'utf8');
+    clearEmptyRoomsCache();
+    const cachedTool = await byName.hita_empty_rooms.execute(
+      { date: '2026-12-01', beginSection: 5, endSection: 6, building: '正心楼' },
+      {},
+    );
+    await rm(cachePath, { force: true });
+    clearEmptyRoomsCache();
+    assert.equal(cachedTool.data.ok, true, cachedTool.text);
+    assert.equal(cachedTool.data.source, 'cache', '缓存回落必须标 source:cache');
+    assert.equal(cachedTool.data.cached, true);
+    assert.equal(cachedTool.data.stale, true);
+    assert.equal(cachedTool.data.sessionExpired, false, '没有会话不是 session-expired');
+    assert.equal(cachedTool.data.dataFrom.fetchedAt, cachedAt);
+    assert.match(String(cachedTool.data.notice), /没有可用的教务会话/);
+    assert.ok(cachedTool.text.includes('来源：缓存'), `工具文本应标缓存来源：${cachedTool.text}`);
+    assert.ok(cachedTool.text.includes(`数据抓取于 ${cachedAt}`), '工具文本应带抓取时间');
+    assert.ok(cachedTool.text.includes(`以下结果来自 ${cachedStamp}`), '工具文本应带可直接展示的日期');
+    ok('工具 hita_empty_rooms · 无会话但有缓存', 'source:cache · stale:true · notice');
+
+    // 删掉缓存后，同参数查询回到 no-cookie。
+    const noSessionAgain = await byName.hita_empty_rooms.execute(
+      { date: '2026-12-01', beginSection: 5, endSection: 6, building: '正心楼' },
+      {},
+    );
+    assert.equal(noSessionAgain.data.reason, 'no-cookie', '没有缓存时仍应 no-cookie');
+    ok('工具 hita_empty_rooms · 缓存移除后回到 no-cookie');
 
     // 非法参数：日期/节次错都是 bad-request，不会被当成「没有空教室」。
     const badDate = await byName.hita_empty_rooms.execute({ date: '2026-02-30', beginSection: 5 }, {});
