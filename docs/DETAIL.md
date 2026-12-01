@@ -442,6 +442,28 @@ ICS 导入的关键转换：ICS 里是**一次一条的具体日期事件**，�
 
 自动扫描的位置：插件数据目录、下载、桌面、文档；也可以直接填绝对路径。
 
+### ICS 导出
+
+课表页工具栏与今日页「导入状态」卡片旁边都有「导出 .ics」。导出只读当前课表
+（课程 + 考试），不写 `state.json`、不触发导入；`GET /api/hita/export.ics` 支持两个参数：
+
+| 参数 | 说明 |
+|---|---|
+| `timetable` | 课表 id；省略时用当前课表 |
+| `include` | `course,exam`（缺省两样都要）；只传 `course` 或 `exam` 就只导出那一类 |
+
+生成走 `lib/ics.js` 的 `buildIcs(state, options)`，零依赖：
+
+- 课程按 `DTSTART` + `RRULE:FREQ=WEEKLY;COUNT=n` 输出；单双周用 `INTERVAL=2`；
+  周次不连续（如 `1-9,11-16`）拆成多个 VEVENT，不硬凑一条规则。
+- 考试输出单次 VEVENT，`LOCATION` 用考场，`DESCRIPTION` 放类型与座位号。
+- `UID` 用 `course.id` / `exam.id`（一段课程多段周次时带段号），重复导出、重复导入都稳定。
+- 文本按 RFC 5545 转义 `,` `;` `\` 与换行，并按 UTF-8 75 字节折行；换行一律 CRLF。
+- 文件名是 `hita-<学期>.ics`，只保留 ASCII 安全字符。
+
+导入侧也认这种 `FREQ=WEEKLY`（`COUNT` / `UNTIL` / `INTERVAL` / `EXDATE`），
+所以「导出 → 再导入」的课程数、星期、节次、周次保持一致；其他重复规则不展开、不猜。
+
 ### 本地课表文件（xls / xlsx / csv / txt）
 
 学校经常直接发一张课表表格。导入对话框的「从课表文件导入」页签支持两种布局：

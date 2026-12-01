@@ -16,7 +16,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.5.0** — 新增「更多功能」页签与空教室查询页（2026-12-01） |
+| 插件版本 | **1.6.0** — 新增 .ics 导出（2026-12-01） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -115,6 +115,16 @@ npm run check        # 自检，不需要联网
 **本地课表文件**不需要登录，也不联网。导入对话框的「从课表文件导入」页签可以直接选文件，
 也可以从下载 / 桌面 / 文档里点；页签里带四种格式的模板下载，照着填即可。xls 走内置 BIFF8
 解析、xlsx 走内置 ZIP+XML 解析，插件仍然保持零依赖。
+
+## 导出 .ics
+
+课表页工具栏与今日页「导入状态」旁都有「导出 .ics」，把当前课表（课程 + 考试）导成
+Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次用
+`RRULE:FREQ=WEEKLY;COUNT=n`，单双周用 `INTERVAL=2`，周次不连续时拆成多个事件；
+考试带考场、类型与座位号。导出完全本地、不联网、不写状态；再导入回来，星期、节次与周次不变。
+
+接口：`GET /api/hita/export.ics?timetable=<id>&include=course,exam`，
+`timetable` 省略时用当前课表。页面按钮与接口导出的是同一份数据。
 
 ### 四个校区
 
@@ -290,6 +300,7 @@ node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
 node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与顺序、落盘缓存 / 会话过期回落 / 损坏自愈 / 条数上限
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
+node scripts/check-ics-export.mjs  # .ics 导出：RRULE / 单双周 / 拆分 / 转义 / 折行 / 导出再导入
 ```
 
 `npm run check` 会把这些自检串起来跑。改了 Host 半边要重启宿主进程才生效，

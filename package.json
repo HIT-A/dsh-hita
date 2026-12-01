@@ -1,6 +1,6 @@
 {
   "name": "dsh-hita",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "HITA 校园工作台：今日日程与今日计划、可编辑周课表、目标与计划、今日哈工大资讯，并把课表/计划/资讯开放给智能体读写。",
   "keywords": [
     "dsh",
@@ -54,7 +54,8 @@
     "check:campuses": "node scripts/check-campuses.mjs",
     "check:empty-rooms": "node scripts/check-empty-rooms.mjs",
     "check:update": "node scripts/check-update.mjs",
-    "check": "node scripts/check-offline.mjs && node scripts/check-empty-rooms.mjs && node scripts/check-host.mjs && node scripts/check-campuses.mjs && node scripts/check-update.mjs && node scripts/check-client.mjs"
+    "check": "node scripts/check-offline.mjs && node scripts/check-empty-rooms.mjs && node scripts/check-host.mjs && node scripts/check-campuses.mjs && node scripts/check-update.mjs && node scripts/check-ics-export.mjs && node scripts/check-client.mjs",
+    "check:ics-export": "node scripts/check-ics-export.mjs"
   },
   "engines": {
     "node": ">=20",
