@@ -284,7 +284,7 @@ true 跳过本地缓存真实请求一次）。工具描述里写明只读、会
 node scripts/build-client.mjs
 
 # 自检
-node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、七个页面能画出内容
+node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、各页面能画出内容
 node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、xls/xlsx/csv/txt 导入、导入去重
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
 node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与顺序、落盘缓存 / 会话过期回落 / 损坏自愈 / 条数上限
