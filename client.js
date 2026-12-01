@@ -3628,6 +3628,8 @@ window.__ModuleLoader__.load({
         ? Math.round((totalCompleted / totalRequired) * 100)
         : 0;
       const hasData = curriculum !== null && curriculum !== undefined && String(curriculum.fetchedAt ?? '') !== '';
+      // 卡片上标完整日期（YYYY-MM-DD HH:mm），与 #18 的数据来源标注语义一致。
+      const fetchedStamp = String(curriculum?.fetchedAt ?? '').replace('T', ' ').slice(0, 16);
 
       const refreshButton = h('button', {
         type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
@@ -3727,7 +3729,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'hta-exam-info', style: { marginTop: 8 } }, curriculum.notices.map((notice) => `注意：${notice}`).join(' '))
           : null,
         h('div', { className: 'hta-exam-info', style: { marginTop: 6 } },
-          `${T('label.curriculumSource')} ${fmtStamp(curriculum.fetchedAt)} · 教务培养方案查询（只读）`));
+          `${T('label.curriculumSource')} ${fetchedStamp} · 教务培养方案查询（只读）`));
     }
 
     function ExamsPage({ snapshot, onEdit }) {
