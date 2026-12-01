@@ -1,7 +1,7 @@
 /**
  * dsh-hita · 浏览器半边
  *
- * 五个页签：今日 / 课表 / 计划 / 今日哈工大 / 智能体。
+ * 七个页签：今日 / 课表 / 考试 / 计划 / 今日哈工大 / 更多功能 / 智能体。
  *
  * 三点约定：
  * 1. 数据一律走宿主 /api/hita。浏览器不直连 today.hit.edu.cn，也不自己算第几周 ——
@@ -667,6 +667,56 @@ window.__ModuleLoader__.load({
   font-weight: 600;
 }
 
+/* ---------------------------------------------------------------- 更多功能 */
+/* 卡片式入口：页面壳只认 .hta-more-grid 与 .hta-more-card，加功能不用改壳。 */
+.hta-more-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.hta-more-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 15px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 11px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.hta-more-card:hover {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.hta-more-card-title { font-size: 13px; font-weight: 600; }
+.hta-more-card-desc {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+}
+.hta-more-card-enter {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 11.5px;
+  color: var(--dsw-alias-brand-primary);
+}
+.hta-more-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.hta-more-title { font-size: 15px; font-weight: 600; }
+.hta-more-sub { font-size: 11.5px; color: var(--dsw-alias-label-secondary); line-height: 1.5; }
+.hta-more-back { margin-bottom: 12px; }
+
 /* ---------------------------------------------------------------- 空教室 */
 .hta-emptyrooms-form {
   display: flex;
@@ -674,21 +724,26 @@ window.__ModuleLoader__.load({
   gap: 8px;
   align-items: flex-end;
 }
-.hta-emptyrooms-form .hta-field { flex: 1 1 72px; min-width: 68px; }
-.hta-emptyrooms-form .hta-emptyrooms-wide { flex: 2 1 130px; }
+.hta-emptyrooms-form .hta-field { flex: 1 1 90px; min-width: 80px; }
+.hta-emptyrooms-form .hta-emptyrooms-wide { flex: 2 1 160px; }
 .hta-emptyrooms-actions {
   display: flex;
   gap: 6px;
   margin-left: auto;
   padding-bottom: 1px;
 }
+.hta-emptyrooms-field-hint {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
 .hta-emptyrooms-banner {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 9px;
-  padding: 7px 9px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
   border-radius: 8px;
   font-size: 12px;
   border: 1px solid var(--dsw-alias-state-warn-primary, #b8860b);
@@ -696,26 +751,73 @@ window.__ModuleLoader__.load({
 }
 .hta-emptyrooms-banner-text { flex: 1 1 auto; font-weight: 600; }
 .hta-emptyrooms-meta {
-  margin: 9px 0 5px;
-  font-size: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 2px 0 10px;
+  font-size: 11.5px;
   color: var(--dsw-alias-label-secondary);
+}
+.hta-emptyrooms-meta-strong {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  font-weight: 600;
 }
 .hta-emptyrooms-note {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--dsw-alias-label-secondary);
 }
+.hta-emptyrooms-warning {
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-state-warn-primary);
+}
+.hta-emptyrooms-status {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.hta-emptyrooms-status[data-tone="warn"] { border-color: var(--dsw-alias-state-warn-primary); }
+.hta-emptyrooms-status[data-tone="error"] { border-color: var(--dsw-alias-state-error-primary); }
+.hta-emptyrooms-status-title { margin-bottom: 4px; font-weight: 600; }
+.hta-emptyrooms-status-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .hta-emptyrooms-error {
   margin-top: 9px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-state-error-primary);
 }
-.hta-emptyrooms-rooms {
+.hta-emptyrooms-groups {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.hta-emptyrooms-group {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+}
+.hta-emptyrooms-group-head {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.hta-emptyrooms-group-title { font-size: 12.5px; font-weight: 600; }
+.hta-emptyrooms-group-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
 }
 .hta-emptyrooms-room {
   display: flex;
@@ -725,7 +827,35 @@ window.__ModuleLoader__.load({
   border-top: 1px solid var(--dsw-alias-border-l1);
   font-size: 12.5px;
 }
-.hta-emptyrooms-room-name { flex: 1 1 auto; }
+.hta-emptyrooms-room:first-of-type { border-top: 0; }
+.hta-emptyrooms-room-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.hta-emptyrooms-room-capacity {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 顶栏在窄屏换行：七个页签不能把页面撑出横向滚动条。 */
+@media (max-width: 720px) {
+  .hta-topbar { flex-wrap: wrap; }
+  .hta-tabs {
+    order: 5;
+    flex: 1 1 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .hta-brand-sub { display: none; }
+}
+@media (max-width: 420px) {
+  .hta-scroll { padding: 12px 12px 30px; }
+  .hta-more-grid { grid-template-columns: minmax(0, 1fr); }
+  .hta-emptyrooms-form { flex-direction: column; align-items: stretch; }
+  .hta-emptyrooms-form .hta-field { flex: 1 1 auto; min-width: 0; }
+  .hta-emptyrooms-actions { margin-left: 0; }
+  .hta-emptyrooms-actions .hta-btn { flex: 1 1 auto; }
+  .hta-emptyrooms-groups { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---------------------------------------------------------------- 弹层 */
 .hta-modal-mask {
@@ -1061,6 +1191,7 @@ window.__ModuleLoader__.load({
       'tab.week': '课表',
       'tab.plans': '计划',
       'tab.news': '今日哈工大',
+      'tab.more': '更多功能',
       'tab.agent': '智能体',
       'btn.refresh': '刷新',
       'btn.save': '保存',
@@ -1363,22 +1494,56 @@ window.__ModuleLoader__.load({
       'label.hide': '收起',
       'label.snapshotAt': '时间',
       'label.snapshotWhat': '内容',
+      /* 「更多功能」页：卡片式入口，低频工具收在这里。 */
+      'label.moreSub': '低频工具收在这里，核心页签保持清爽。以后加功能只需要注册一张新卡。',
+      'label.moreEnter': '进入',
+      'label.moreBack': '更多功能',
+      'label.moreEmptyRooms': '空教室查询',
+      'label.moreEmptyRoomsSub': '按日期、节次和教学楼查教务的实时空教室；只读。',
+      /* 空教室查询页：字段、状态与数据来源。 */
       'label.emptyRooms': '空教室',
-      'label.emptyRoomsSub': '只读 · 教务会话过期时用最近缓存',
+      'label.emptyRoomsSub': '只读 · 查询教务空教室，会话过期时用最近缓存',
+      'label.emptyRoomsOpen': '查空教室 →',
+      'label.emptyRoomsShortcut': '日期、节次、教学楼与结果都在「更多功能 → 空教室查询」里。',
+      'label.emptyRoomsPageSub': '按日期、节次和教学楼查教务的空教室；只读，不会改课表或触发导入。',
+      'label.emptyRoomsDate': '日期',
       'label.emptyRoomsBegin': '起始节',
       'label.emptyRoomsEnd': '结束节',
+      'label.emptyRoomsCampus': '校区',
       'label.emptyRoomsBuilding': '教学楼',
-      'label.emptyRoomsBuildingHint': '留空查全部教学楼',
+      'label.emptyRoomsAllBuildings': '全部教学楼',
+      'label.emptyRoomsBuildingHint': '如「正心楼」；留空查全部教学楼',
+      'label.emptyRoomsBuildingLoading': '正在读取教学楼列表…',
+      'label.emptyRoomsBuildingFallback': '没读到教学楼列表，可直接填楼名。',
       'label.emptyRoomsQuery': '查询',
-      'label.emptyRoomsForce': '强制刷新',
       'label.emptyRoomsBusy': '查询中…',
+      'label.emptyRoomsBusyHint': '正在查教学楼，全部教学楼可能要 10 秒左右，请稍候…',
       'label.emptyRoomsEmpty': '这个时段没有空闲教室',
+      'label.emptyRoomsEmptyHint': '这不是查询失败；可以换一个日期或节次再试。',
       'label.emptyRoomsExpired': '教务会话已过期 · 数据来自 {date}',
       'label.emptyRoomsRelogin': '重新登录',
-      'label.emptyRoomsCachedAt': '缓存数据 · 抓取于 {time}',
-      'label.emptyRoomsLiveAt': '实时数据 · 抓取于 {time}',
+      'label.emptyRoomsLogin': '登录教务',
+      'label.emptyRoomsCachedAt': '缓存 · 抓取自 {time}',
+      'label.emptyRoomsLiveAt': '实时查询 · 抓取于 {time}',
       'label.emptyRoomsError': '查询失败：{message}',
       'label.emptyRoomsCapacity': '{n} 人',
+      'label.emptyRoomsCapacityNone': '—',
+      'label.emptyRoomsCount': '{n} 间空闲教室',
+      'label.emptyRoomsNeedLogin': '先登录教务才能查空教室',
+      'label.emptyRoomsNeedLoginHint': '登录一次即可复用会话；查询只读，不会改课表、考试或成绩。',
+      'label.emptyRoomsNetwork': '连不上教务，请检查网络或 VPN',
+      'label.emptyRoomsRetry': '重试',
+      'label.emptyRoomsBadRequest': '查询参数不正确',
+      'label.emptyRoomsDateError': '请选择有效日期（yyyy-mm-dd）。',
+      'label.emptyRoomsSectionError': '节次必须是 1-12 的整数。',
+      'label.emptyRoomsRangeError': '结束节不能小于起始节。',
+      'label.emptyRoomsUnsupportedCampus': '空闲教室目前只支持本部本科；当前选择的是{campus}，请换成本部本科。',
+      'label.emptyRoomsPartial': '部分教学楼查询失败，结果可能不完整：',
+      'label.emptyRoomsUnknownError': '查询失败，请稍后重试。',
+      'campus.benbu': '本部本科',
+      'campus.benbu-grad': '本部研究生',
+      'campus.shenzhen': '深圳',
+      'campus.weihai': '威海',
     };
     const en = {
       title: 'HITA',
@@ -1388,6 +1553,7 @@ window.__ModuleLoader__.load({
       'tab.week': 'Timetable',
       'tab.plans': 'Plans',
       'tab.news': 'HIT Today',
+      'tab.more': 'More',
       'tab.agent': 'Agents',
       'btn.refresh': 'Refresh',
       'btn.save': 'Save',
@@ -1689,22 +1855,56 @@ window.__ModuleLoader__.load({
       'label.hide': 'Hide',
       'label.snapshotAt': 'When',
       'label.snapshotWhat': 'Contents',
+      /* More features page: card entries for low-frequency tools. */
+      'label.moreSub': 'Low-frequency tools live here so the main tabs stay quiet. Adding one is just another card.',
+      'label.moreEnter': 'Open',
+      'label.moreBack': 'More features',
+      'label.moreEmptyRooms': 'Empty-room search',
+      'label.moreEmptyRoomsSub': 'Find empty rooms by date, sections and building; read-only.',
+      /* Empty-room page: fields, states and data source. */
       'label.emptyRooms': 'Empty rooms',
-      'label.emptyRoomsSub': 'Read-only · falls back to the latest cache when the registrar session expires',
+      'label.emptyRoomsSub': 'Read-only · queries the registrar, falls back to cache when the session expires',
+      'label.emptyRoomsOpen': 'Find empty rooms →',
+      'label.emptyRoomsShortcut': 'Date, sections, building and results live in More features → Empty-room search.',
+      'label.emptyRoomsPageSub': 'Find empty rooms by date, sections and building. Read-only; it does not change your timetable or import anything.',
+      'label.emptyRoomsDate': 'Date',
       'label.emptyRoomsBegin': 'From section',
       'label.emptyRoomsEnd': 'To section',
+      'label.emptyRoomsCampus': 'Campus',
       'label.emptyRoomsBuilding': 'Building',
-      'label.emptyRoomsBuildingHint': 'Leave empty for all buildings',
+      'label.emptyRoomsAllBuildings': 'All buildings',
+      'label.emptyRoomsBuildingHint': 'e.g. Zhengxin; leave empty for all buildings',
+      'label.emptyRoomsBuildingLoading': 'Loading the building list…',
+      'label.emptyRoomsBuildingFallback': 'Could not load the building list; type a building name instead.',
       'label.emptyRoomsQuery': 'Search',
-      'label.emptyRoomsForce': 'Force refresh',
       'label.emptyRoomsBusy': 'Searching…',
+      'label.emptyRoomsBusyHint': 'Querying buildings; all buildings can take about 10 seconds, please wait…',
       'label.emptyRoomsEmpty': 'No empty rooms in this slot',
+      'label.emptyRoomsEmptyHint': 'This is not a failure; try another date or section.',
       'label.emptyRoomsExpired': 'Registrar session expired · data from {date}',
       'label.emptyRoomsRelogin': 'Sign in again',
+      'label.emptyRoomsLogin': 'Sign in to registrar',
       'label.emptyRoomsCachedAt': 'Cached · fetched {time}',
       'label.emptyRoomsLiveAt': 'Live · fetched {time}',
       'label.emptyRoomsError': 'Search failed: {message}',
       'label.emptyRoomsCapacity': '{n} seats',
+      'label.emptyRoomsCapacityNone': '—',
+      'label.emptyRoomsCount': '{n} empty rooms',
+      'label.emptyRoomsNeedLogin': 'Sign in to the registrar to search empty rooms',
+      'label.emptyRoomsNeedLoginHint': 'Sign in once and this page reuses the session; the search is read-only and will not change your timetable, exams or scores.',
+      'label.emptyRoomsNetwork': 'Cannot reach the registrar; check your network or VPN',
+      'label.emptyRoomsRetry': 'Retry',
+      'label.emptyRoomsBadRequest': 'Invalid search parameters',
+      'label.emptyRoomsDateError': 'Choose a valid date (yyyy-mm-dd).',
+      'label.emptyRoomsSectionError': 'Sections must be integers from 1 to 12.',
+      'label.emptyRoomsRangeError': 'The end section cannot be earlier than the start section.',
+      'label.emptyRoomsUnsupportedCampus': 'Empty-room search only supports the main campus (undergraduate); “{campus}” is selected, please switch to it.',
+      'label.emptyRoomsPartial': 'Some buildings failed; results may be incomplete:',
+      'label.emptyRoomsUnknownError': 'Search failed; please try again later.',
+      'campus.benbu': 'Main campus (undergraduate)',
+      'campus.benbu-grad': 'Main campus (graduate)',
+      'campus.shenzhen': 'Shenzhen',
+      'campus.weihai': 'Weihai',
     };
 
     /** 节次时间表（本部）。与服务端 lib/store.js 同一份数据，只用于画左侧轴。 */
@@ -1906,7 +2106,9 @@ window.__ModuleLoader__.load({
         throw new Error(`接口返回的不是 JSON（${response.status}）`);
       }
       if (!response.ok || (payload && typeof payload.error === 'string' && payload.error !== '')) {
-        throw new Error(String(payload?.error ?? `HTTP ${response.status}`));
+        // 接口的错误体有两套：通用路由写 `error`，业务路由（如空教室）写
+        // `message` + `reason`。两套都要把可读文案带出来，不能退化成「HTTP 400」。
+        throw new Error(String(payload?.error ?? payload?.message ?? `HTTP ${response.status}`));
       }
       return payload;
     }
@@ -2079,6 +2281,7 @@ window.__ModuleLoader__.load({
         ['exams', T('tab.exams')],
         ['plans', T('tab.plans')],
         ['news', T('tab.news')],
+        ['more', T('tab.more')],
         ['agent', T('tab.agent')],
       ];
       return h('div', { className: 'hta-topbar' },
@@ -2353,56 +2556,308 @@ window.__ModuleLoader__.load({
         }));
     }
 
+    /* ---------------------------------------------------------- 更多功能 */
+
     /**
-     * 今日页的「空教室」卡片。
+     * 「更多功能」的卡片注册表。
      *
-     * 只读查询；命中过期缓存时在卡片顶部显示横幅并给「重新登录」入口。
-     * 日期标签直接用后端 `dataFrom.fetchedAt`，与工具 / HTTP 口径一致。
-     * 没有会话但有缓存时后端会回落缓存，这里同样显示来源与抓取日期。
+     * 页面壳只遍历这张表：加一个低频工具 = 加一项（id / 标题 / 说明 / 组件），
+     * 不用改 MorePage，也不用在壳里写死某个功能的表单或结果。
      */
-    function EmptyRoomCard({ snapshot, onLogin }) {
+    const MORE_FEATURES = [
+      {
+        id: 'empty-rooms',
+        titleKey: 'label.moreEmptyRooms',
+        descKey: 'label.moreEmptyRoomsSub',
+        component: EmptyRoomsPage,
+      },
+    ];
+
+    function MorePage({ snapshot, view, onSelect, onBack, onLogin }) {
+      const feature = MORE_FEATURES.find((row) => row.id === view);
+      if (feature !== undefined) {
+        const Feature = feature.component;
+        return h('div', { className: 'hta-scroll' },
+          h('button', {
+            type: 'button', className: 'hta-btn hta-more-back',
+            onClick: onBack,
+          }, '← ' + T('label.moreBack')),
+          h(Feature, { snapshot, onLogin }));
+      }
+      return h('div', { className: 'hta-scroll' },
+        h('div', { className: 'hta-more-head' },
+          h('span', { className: 'hta-more-title' }, T('tab.more')),
+          h('span', { className: 'hta-more-sub' }, T('label.moreSub'))),
+        h('div', { className: 'hta-more-grid' },
+          MORE_FEATURES.map((row) => h('button', {
+            key: row.id, type: 'button', className: 'hta-more-card',
+            'data-feature': row.id, onClick: () => onSelect(row.id),
+          },
+            h('span', { className: 'hta-more-card-title' }, T(row.titleKey)),
+            h('span', { className: 'hta-more-card-desc' }, T(row.descKey)),
+            h('span', { className: 'hta-more-card-enter' },
+              T('label.moreEnter') + ' →')))));
+    }
+
+    /* ---------------------------------------------------------- 空教室查询 */
+
+    const CAMPUS_KEYS = ['benbu', 'benbu-grad', 'shenzhen', 'weihai'];
+
+    function campusLabelOf(campus) {
+      return T(CAMPUS_KEYS.includes(campus) ? `campus.${campus}` : 'campus.benbu');
+    }
+
+    /**
+     * 缓存 / 实时的统一口径：优先看 #18 的 `source`；老接口只有 `cached`，
+     * 老接口的 `source: "jwts"` 是数据来源名，不是缓存标记。
+     */
+    function emptyRoomsSourceOf(result) {
+      if (result?.source === 'cache') return 'cache';
+      if (result?.source === 'live') return 'live';
+      // 老接口的 source 是数据来源名（jwts），缓存语义只体现在 cached 上。
+      return result?.cached === true ? 'cache' : 'live';
+    }
+
+    /** 抓取时间：优先 `dataFrom.fetchedAt`，退回 `checkedAt` / `fetchedAt`。 */
+    function emptyRoomsStampOf(result) {
+      const raw = String(result?.dataFrom?.fetchedAt ?? result?.checkedAt ?? result?.fetchedAt ?? '');
+      const date = raw.slice(0, 10);
+      return { date, time: raw === '' ? '' : `${date} ${raw.slice(11, 16)}` };
+    }
+
+    /** 按教学楼分组；保留接口返回的楼名顺序与段内教室顺序。 */
+    function groupEmptyRooms(rooms) {
+      const groups = [];
+      const byBuilding = new Map();
+      for (const room of rooms ?? []) {
+        const building = String(room?.building ?? '').trim() || '—';
+        let group = byBuilding.get(building);
+        if (group === undefined) {
+          group = { building, rooms: [] };
+          byBuilding.set(building, group);
+          groups.push(group);
+        }
+        group.rooms.push(room);
+      }
+      return groups;
+    }
+
+    /** 前端先挡一遍最常错的参数，错误就地显示，不发请求。 */
+    function emptyRoomsFormError({ date, beginSection, endSection, campus }) {
+      const text = String(date ?? '').trim();
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+      if (parsed === null || Number.isNaN(parsed.getTime())
+        || parsed.getUTCFullYear() !== Number(text.slice(0, 4))
+        || parsed.getUTCMonth() + 1 !== Number(text.slice(5, 7))
+        || parsed.getUTCDate() !== Number(text.slice(8, 10))) {
+        return T('label.emptyRoomsDateError');
+      }
+      const begin = Number(beginSection);
+      const end = Number(endSection);
+      if (!Number.isInteger(begin) || begin < 1 || begin > 12) return T('label.emptyRoomsSectionError');
+      if (!Number.isInteger(end) || end < 1 || end > 12) return T('label.emptyRoomsSectionError');
+      if (end < begin) return T('label.emptyRoomsRangeError');
+      if (String(campus ?? 'benbu') !== 'benbu') {
+        return T('label.emptyRoomsUnsupportedCampus').replace('{campus}', campusLabelOf(String(campus)));
+      }
+      return '';
+    }
+
+    /**
+     * 教学楼下拉的真实选项。
+     *
+     * 宿主没有单独的教学楼列表接口，但 `GET /empty-rooms` 在
+     * `unknown-building` 时会把从教务读到的 `buildings` 原样带回。这里用一个
+     * 不可能命中的楼名探一次列表（只读 GET，只取楼名、不查教室）；没有会话、
+     * 学期信息缺失时它自然失败，页面退回允许手填楼名。
+     */
+    const BUILDING_PROBE = '__hita_building_list__';
+
+    async function loadEmptyRoomBuildings(date) {
+      const params = new URLSearchParams({
+        date: String(date ?? ''),
+        begin: '1',
+        end: '1',
+        campus: 'benbu',
+        building: BUILDING_PROBE,
+      });
+      const payload = await api(`/empty-rooms?${params.toString()}`);
+      if (payload?.ok === false && payload.reason === 'unknown-building'
+        && Array.isArray(payload.buildings)) {
+        return payload.buildings.map(String).filter((name) => name.trim() !== '');
+      }
+      return [];
+    }
+
+    /**
+     * 空教室结果区：登录失效、网络失败、参数错误、没有空教室与正常结果
+     * 各自给出不同文案，绝不用一个空列表糊过去。
+     */
+    function EmptyRoomsResult({ result, onLogin, onRetry }) {
+      if (result === null || result === undefined || typeof result !== 'object') return null;
+
+      if (result.ok !== true) {
+        const reason = String(result.reason ?? '');
+        const failureMessage = String(result.message ?? '');
+        const needsLogin = ['no-cookie', 'session-expired', 'gateway-login', 'campus-mismatch'].includes(reason);
+        const isNetwork = reason === 'network-error' || reason === 'http-error';
+        const canRetry = isNetwork || reason === 'parse-error' || reason === 'unknown-building';
+        const title = needsLogin
+          ? T('label.emptyRoomsNeedLogin')
+          : (isNetwork
+            ? T('label.emptyRoomsNetwork')
+            : (reason === 'bad-request' ? T('label.emptyRoomsBadRequest') : T('label.emptyRoomsUnknownError')));
+        return h('div', {
+          className: 'hta-emptyrooms-status',
+          'data-tone': isNetwork || reason === 'bad-request' ? 'error' : 'warn',
+          'data-reason': reason,
+        },
+          h('div', { className: 'hta-emptyrooms-status-title' }, title),
+          failureMessage !== ''
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } }, failureMessage)
+            : null,
+          needsLogin
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } },
+              T('label.emptyRoomsNeedLoginHint'))
+            : null,
+          h('div', { className: 'hta-emptyrooms-status-actions' },
+            needsLogin
+              ? h('button', {
+                type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+                onClick: onLogin,
+              }, T('label.emptyRoomsLogin'))
+              : null,
+            canRetry
+              ? h('button', {
+                type: 'button', className: 'hta-btn', 'data-size': 'sm',
+                onClick: onRetry,
+              }, T('label.emptyRoomsRetry'))
+              : null));
+      }
+
+      const fromCache = emptyRoomsSourceOf(result) === 'cache';
+      const stamp = emptyRoomsStampOf(result);
+      const stale = fromCache && (result.stale === true || result.sessionExpired === true);
+      const fetchedDate = stamp.date || String(result.date ?? '');
+      const rooms = Array.isArray(result.rooms) ? result.rooms : [];
+      const count = Number.isFinite(result.count) ? result.count : rooms.length;
+      const groups = groupEmptyRooms(rooms);
+      const warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : [];
+      const notice = fromCache ? String(result.notice ?? '') : '';
+      const sourceText = T(fromCache ? 'label.emptyRoomsCachedAt' : 'label.emptyRoomsLiveAt')
+        .replace('{time}', stamp.time === '' ? T('label.emptyRoomsCapacityNone') : stamp.time);
+
+      return h('div', null,
+        stale
+          ? h('div', { className: 'hta-emptyrooms-banner' },
+            h('span', { className: 'hta-emptyrooms-banner-text' },
+              T('label.emptyRoomsExpired').replace('{date}', fetchedDate)),
+            h('button', {
+              type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onLogin,
+            }, T('label.emptyRoomsRelogin')))
+          : null,
+        h('div', { className: 'hta-emptyrooms-meta' },
+          h('span', { className: 'hta-emptyrooms-meta-strong' }, String(result.timeRange ?? '')),
+          h('span', null, T('label.emptyRoomsCount').replace('{n}', String(count))),
+          h('span', null, sourceText)),
+        fromCache && stale && notice !== ''
+          ? h('div', { className: 'hta-emptyrooms-note' }, notice)
+          : null,
+        warnings.length > 0
+          ? h('div', { className: 'hta-emptyrooms-warning' },
+            T('label.emptyRoomsPartial'),
+            h('ul', { style: { margin: '4px 0 0', paddingLeft: 18 } },
+              warnings.map((text, index) => h('li', { key: index }, text))))
+          : null,
+        count === 0 || rooms.length === 0
+          ? h('div', { className: 'hta-emptyrooms-status' },
+            h('div', { className: 'hta-emptyrooms-status-title' }, T('label.emptyRoomsEmpty')),
+            h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } },
+              T('label.emptyRoomsEmptyHint')))
+          : h('div', { className: 'hta-emptyrooms-groups' },
+            groups.map((group) => h('div', {
+              key: group.building, className: 'hta-emptyrooms-group',
+            },
+              h('div', { className: 'hta-emptyrooms-group-head' },
+                h('span', { className: 'hta-emptyrooms-group-title' }, group.building),
+                h('span', { className: 'hta-emptyrooms-group-count' }, String(group.rooms.length))),
+              group.rooms.map((room, index) => h('div', {
+                key: `${group.building}-${room.name ?? room.room ?? index}`,
+                className: 'hta-emptyrooms-room',
+                title: String(room.name ?? ''),
+              },
+                h('span', { className: 'hta-emptyrooms-room-name' },
+                  String(room.room ?? room.name ?? '')),
+                h('span', { className: 'hta-emptyrooms-room-capacity' },
+                  room.capacity === null || room.capacity === undefined
+                    ? T('label.emptyRoomsCapacityNone')
+                    : T('label.emptyRoomsCapacity').replace('{n}', String(room.capacity)))))))));
+    }
+
+    /**
+     * 「更多功能 → 空教室查询」页。
+     *
+     * 只读：只调 GET /api/hita/empty-rooms，不写 state.json、不写快照、不导入；
+     * 缓存仍由宿主维护，页面只负责展示 source / stale / dataFrom。
+     */
+    function EmptyRoomsPage({ snapshot, onLogin }) {
       const today = String(snapshot?.today?.now ?? '');
+      const termCampus = String(snapshot?.state?.term?.campus ?? 'benbu');
       const [date, setDate] = useState(today);
       const [beginSection, setBeginSection] = useState(5);
       const [endSection, setEndSection] = useState(6);
+      const [campus, setCampus] = useState(CAMPUS_KEYS.includes(termCampus) ? termCampus : 'benbu');
       const [building, setBuilding] = useState('');
+      const [buildings, setBuildings] = useState([]);
+      const [buildingState, setBuildingState] = useState('loading');
       const [busy, setBusy] = useState(false);
       const [result, setResult] = useState(null);
-      const [error, setError] = useState('');
+      const [transportError, setTransportError] = useState('');
+      const [inlineError, setInlineError] = useState('');
+      const buildingRequested = useRef(false);
 
-      const run = (force) => {
+      useEffect(() => {
+        if (buildingRequested.current === true) return undefined;
+        buildingRequested.current = true;
+        loadEmptyRoomBuildings(today)
+          .then((rows) => {
+            if (rows.length > 0) {
+              setBuildings(rows);
+              setBuildingState('ok');
+            } else {
+              setBuildingState('unavailable');
+            }
+          })
+          .catch(() => { setBuildingState('unavailable'); });
+        return undefined;
+      }, [today]);
+
+      const run = () => {
         if (busy) return;
+        const problem = emptyRoomsFormError({ date, beginSection, endSection, campus });
+        if (problem !== '') {
+          setInlineError(problem);
+          return;
+        }
+        setInlineError('');
+        setTransportError('');
+        setResult(null);
         setBusy(true);
-        setError('');
         const params = new URLSearchParams({
-          date,
+          date: String(date).trim(),
           begin: String(beginSection),
           end: String(endSection),
-          campus: 'benbu',
+          campus,
         });
         if (building.trim() !== '') params.set('building', building.trim());
-        if (force) params.set('force', '1');
         api(`/empty-rooms?${params.toString()}`)
           .then((payload) => { setResult(payload); })
-          .catch((problem) => { setResult(null); setError(String(problem?.message ?? problem)); })
+          .catch((failure) => {
+            setResult(null);
+            setTransportError(String(failure?.message ?? failure));
+          })
           .finally(() => { setBusy(false); });
       };
-
-      const fetchedAt = String(result?.dataFrom?.fetchedAt ?? result?.checkedAt ?? '');
-      const fetchedDate = fetchedAt.slice(0, 10);
-      const fetchedTime = fetchedAt === '' ? '' : `${fetchedDate} ${fetchedAt.slice(11, 16)}`;
-      const fromCache = result?.ok === true && result.source === 'cache';
-      const expired = fromCache && result.sessionExpired === true;
-      const notice = fromCache ? String(result.notice ?? '') : '';
-
-      const banner = expired
-        ? h('div', { className: 'hta-emptyrooms-banner' },
-          h('span', { className: 'hta-emptyrooms-banner-text' },
-            T('label.emptyRoomsExpired').replace('{date}', fetchedDate)),
-          h('button', {
-            type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onLogin,
-          }, T('label.emptyRoomsRelogin')))
-        : null;
 
       const sections = Array.from({ length: 12 }, (_, i) => i + 1);
       const sectionField = (value, onChange, label) => h(Field, { label },
@@ -2411,65 +2866,80 @@ window.__ModuleLoader__.load({
           onChange: (event) => onChange(Number(event.target.value)),
         }, sections.map((n) => h('option', { key: n, value: n }, String(n)))));
 
+      const buildingOptions = buildings.includes(building) || building === ''
+        ? buildings
+        : [...buildings, building];
+      const buildingControl = buildingState === 'ok'
+        ? h('select', {
+          className: 'hta-select', value: building,
+          onChange: (event) => setBuilding(event.target.value),
+        },
+          h('option', { value: '' }, T('label.emptyRoomsAllBuildings')),
+          buildingOptions.map((name) => h('option', { key: name, value: name }, name)))
+        : h('input', {
+          className: 'hta-input', value: building,
+          placeholder: T('label.emptyRoomsBuildingHint'),
+          onChange: (event) => setBuilding(event.target.value),
+        });
+      const buildingHint = buildingState === 'ok'
+        ? T('label.emptyRoomsBuildingHint')
+        : (buildingState === 'loading'
+          ? T('label.emptyRoomsBuildingLoading')
+          : T('label.emptyRoomsBuildingFallback'));
+
+      const unsupportedCampus = campus !== 'benbu';
       const form = h('div', { className: 'hta-emptyrooms-form' },
-        h(Field, { label: T('label.planDate') },
+        h(Field, { label: T('label.emptyRoomsDate') },
           h('input', {
             className: 'hta-input', type: 'date', value: date,
             onChange: (event) => setDate(event.target.value),
           })),
         sectionField(beginSection, setBeginSection, T('label.emptyRoomsBegin')),
         sectionField(endSection, setEndSection, T('label.emptyRoomsEnd')),
+        h(Field, { label: T('label.emptyRoomsCampus') },
+          h('select', {
+            className: 'hta-select', value: campus,
+            onChange: (event) => setCampus(event.target.value),
+          }, CAMPUS_KEYS.map((id) => h('option', { key: id, value: id }, campusLabelOf(id))))),
         h('label', { className: 'hta-field hta-emptyrooms-wide' },
           h('span', { className: 'hta-field-label' }, T('label.emptyRoomsBuilding')),
-          h('input', {
-            className: 'hta-input', value: building, placeholder: T('label.emptyRoomsBuildingHint'),
-            onChange: (event) => setBuilding(event.target.value),
-          })),
+          buildingControl),
         h('div', { className: 'hta-emptyrooms-actions' },
           h('button', {
             type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
-            disabled: busy, onClick: () => run(false),
-          }, busy ? T('label.emptyRoomsBusy') : T('label.emptyRoomsQuery')),
-          h('button', {
-            type: 'button', className: 'hta-btn', 'data-size': 'sm',
-            disabled: busy, onClick: () => run(true),
-          }, T('label.emptyRoomsForce'))));
+            disabled: busy || unsupportedCampus, onClick: run,
+          }, busy ? T('label.emptyRoomsBusy') : T('label.emptyRoomsQuery'))));
 
-      let body = null;
-      if (error !== '') {
-        body = h('div', { className: 'hta-emptyrooms-error' },
-          T('label.emptyRoomsError').replace('{message}', error));
-      } else if (result !== null) {
-        if (result.ok !== true) {
-          body = h('div', { className: 'hta-emptyrooms-error' },
-            String(result.message ?? result.reason ?? ''));
-        } else {
-          const meta = T(fromCache ? 'label.emptyRoomsCachedAt' : 'label.emptyRoomsLiveAt')
-            .replace('{time}', fetchedTime);
-          body = h('div', null,
-            h('div', { className: 'hta-emptyrooms-meta' }, meta),
-            fromCache && !expired && notice !== ''
-              ? h('div', { className: 'hta-emptyrooms-note' }, notice)
-              : null,
-            result.count === 0
-              ? h(Empty, null, T('label.emptyRoomsEmpty'))
-              : h('div', { className: 'hta-emptyrooms-rooms' },
-                result.rooms.map((room) => h('div', {
-                  key: room.name, className: 'hta-emptyrooms-room',
-                },
-                  h('span', { className: 'hta-emptyrooms-room-name' }, room.name),
-                  room.capacity === null
-                    ? null
-                    : h('span', { className: 'hta-tag' },
-                      T('label.emptyRoomsCapacity').replace('{n}', String(room.capacity)))))));
-        }
-      }
-
-      return h(Card, { title: T('label.emptyRooms'), sub: T('label.emptyRoomsSub') },
-        banner, form, body);
+      return h('div', { className: 'hta-emptyrooms-page' },
+        h('div', { className: 'hta-more-head' },
+          h('span', { className: 'hta-more-title' }, T('label.moreEmptyRooms')),
+          h('span', { className: 'hta-more-sub' }, T('label.emptyRoomsPageSub'))),
+        h(Card, null,
+          form,
+          h('div', { className: 'hta-emptyrooms-field-hint', style: { marginTop: 6 } }, buildingHint),
+          inlineError !== ''
+            ? h('div', { className: 'hta-emptyrooms-error' }, inlineError)
+            : null,
+          unsupportedCampus
+            ? h('div', { className: 'hta-emptyrooms-warning', style: { marginTop: 8, marginBottom: 0 } },
+              T('label.emptyRoomsUnsupportedCampus').replace('{campus}', campusLabelOf(campus)))
+            : null,
+          busy
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginTop: 10 } },
+              T('label.emptyRoomsBusyHint'))
+            : null,
+          transportError !== ''
+            ? h('div', { className: 'hta-emptyrooms-status', 'data-tone': 'error' },
+              h('div', { className: 'hta-emptyrooms-status-title' }, T('label.emptyRoomsNetwork')),
+              h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } }, transportError),
+              h('div', { className: 'hta-emptyrooms-status-actions' },
+                h('button', {
+                  type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: run,
+                }, T('label.emptyRoomsRetry'))))
+            : (result !== null ? h(EmptyRoomsResult, { result, onLogin, onRetry: run }) : null)));
     }
 
-    function TodayPage({ snapshot, onEdit, onPreviewReady, update, updateBusy, onCheckUpdate, onOpenUpdate }) {
+    function TodayPage({ snapshot, onEdit, onPreviewReady, update, updateBusy, onCheckUpdate, onOpenUpdate, onOpenMore }) {
       const today = snapshot.today;
       const state = snapshot.state;
       const [clock, setClock] = useState(today.clock);
@@ -2655,10 +3125,21 @@ window.__ModuleLoader__.load({
         onPreviewReady: onPreviewReady,
       }));
 
-      const emptyRoomCard = h(EmptyRoomCard, {
-        snapshot,
-        onLogin: () => onEdit({ kind: 'import' }),
-      });
+      /**
+       * 今日页只留一个轻量入口。
+       *
+       * 完整的查询表单与结果区在「更多功能 → 空教室查询」里只有一份，
+       * 这里不重复一套查询逻辑，避免两处结果口径不一致。
+       */
+      const emptyRoomEntry = h(Card, {
+        title: T('label.emptyRooms'),
+        sub: T('label.emptyRoomsSub'),
+        actions: h('button', {
+          type: 'button', className: 'hta-btn', 'data-size': 'sm',
+          onClick: onOpenMore,
+        }, T('label.emptyRoomsOpen')),
+      }, h('div', { className: 'hta-muted', style: { fontSize: 11.5, lineHeight: 1.6 } },
+        T('label.emptyRoomsShortcut')));
 
       const versionCard = h(VersionCard, {
         version: snapshot.version,
@@ -2669,7 +3150,7 @@ window.__ModuleLoader__.load({
       });
 
       const left = h('div', { className: 'hta-grid', style: { gap: 14 } }, courseCard, planCard, weekCard);
-      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, emptyRoomCard, goalsCard, examCard, importCard, versionCard);
+      const right = h('div', { className: 'hta-grid', style: { gap: 14 } }, emptyRoomEntry, goalsCard, examCard, importCard, versionCard);
 
       return h('div', { className: 'hta-scroll' },
         hero,
@@ -5237,6 +5718,17 @@ window.__ModuleLoader__.load({
     function HitaPage(props) {
       const state = useHita();
       const [tab, setTab] = useState('today');
+      /**
+       * 「更多功能」当前进入的功能 id；空串表示卡片列表。
+       *
+       * 放在页面顶层，而不是 MorePage 里：今日页的「查空教室 →」需要
+       * 一次跳转同时切页签 + 进入指定功能；切走再切回来也保持原位。
+       */
+      const [moreView, setMoreView] = useState('');
+      const openMore = useCallback((featureId = '') => {
+        setMoreView(featureId);
+        setTab('more');
+      }, []);
       const [draft, setDraft] = useState(null);
       const [busy, setBusy] = useState(false);
       const [toast, setToast] = useState('');
@@ -5368,11 +5860,19 @@ window.__ModuleLoader__.load({
           updateBusy,
           onCheckUpdate: () => loadUpdate(true),
           onOpenUpdate: () => setUpdateOpen(true),
+          onOpenMore: () => openMore('empty-rooms'),
         }) : null,
         tab === 'week' ? h(WeekPage, { snapshot, onEdit: setDraft }) : null,
         tab === 'exams' ? h(ExamsPage, { snapshot, onEdit: setDraft }) : null,
         tab === 'plans' ? h(PlansPage, { snapshot, onEdit: setDraft }) : null,
         tab === 'news' ? h(NewsPage, { snapshot, busy, onRefresh: refreshNews }) : null,
+        tab === 'more' ? h(MorePage, {
+          snapshot,
+          view: moreView,
+          onSelect: (featureId) => setMoreView(featureId),
+          onBack: () => setMoreView(''),
+          onLogin: () => setDraft({ kind: 'import' }),
+        }) : null,
         tab === 'agent' ? h(AgentPage, {
           useSessions: props.useSessions,
           useWorkspaces: props.useWorkspaces,
@@ -5568,9 +6068,11 @@ window.__ModuleLoader__.load({
       __test: {
         parseWeeks, compactWeeks, api, hita, countdown,
         sectionOfClock, examSpanOf,
-        pages: { TodayPage, WeekPage, ExamsPage, PlansPage, NewsPage },
-        /** 空教室卡片：自检要能断言过期缓存横幅与重新登录入口。 */
-        EmptyRoomCard,
+        pages: { TodayPage, WeekPage, ExamsPage, PlansPage, NewsPage, MorePage },
+        /** 更多功能页与空教室查询页：自检要能断言卡片、表单与四种状态。 */
+        MorePage, EmptyRoomsPage, EmptyRoomsResult, TopBar,
+        MORE_FEATURES, emptyRoomsFormError, groupEmptyRooms,
+        emptyRoomsSourceOf, emptyRoomsStampOf,
         /** 弹层也导出：自检要能断言「改名 / 删除」按钮真的画出来了。 */
         dialogs: { TimetableDialog, PreviewDialog },
         /** 更新横幅：自检要能断言「有更新才出现」「兼容性文案」与「没有安装按钮」。 */
