@@ -3,6 +3,26 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.8.0 — 2026-12-01
+
+新增只读的选课建议（issue #22 第三块）。
+
+- `lib/selection.js`：选课模块查询客户端与解析器（当前选课学期、已选课程、运行时选课池、
+  候选课程分页）。时间从 `pkjgmx` / `sksjList` 解析成「星期 + 节次 + 周次」，支持单双周与位图。
+- `lib/advising.js`：纯函数的冲突检测与建议排序。冲突 = 同一天、节次相交、周次相交；
+  已选课程与考试也计入占用时段。建议按「补缺口 → 不冲突 → 地点可衔接 → 学分效率 → 余量」排序，
+  冲突候选硬过滤并点名撞了哪门；余量过低标「可能选不上」。
+- `lib/campus-map.js`：本部主要教学楼映射。**坐标留空**：同楼判定「衔接无压力」，
+  不同楼 / 未知楼栋一律 `unknown`，跨校区明确标出；不用 0 或猜距离。
+- 新工具 `hita_advising`：`candidates` / `suggest` / `conflicts`；带 `semester` 与
+  `filters`（学院 / 性质 / 关键字 / 学分 / 校区）。**不提交选课**，没有任何写接口。
+- 失败分级：`no-cookie` / `session-expired` / `gateway-login` / `network-error` /
+  `parse-error` / `bad-request`；拿不到候选不会用空列表冒充「没有冲突」。
+- `scripts/check-advising.mjs`（93 项）：时间解析、楼栋 unknown、冲突（含周次不相交与考试）、
+  排序与硬过滤、假教务端到端、Cookie 回存、全程无 `addGouwuche`。
+- 说明：选课接口同样**未在真实教务实测**；上游参考实现把它标为深圳 Web 教务，
+  本部校区归属需维护者确认。`/zxjh/queryZxkc` 是旧版 HTML 执行计划，未混入本实现。
+
 ## 1.7.0 — 2026-12-01
 
 新增培养方案与学分进度（只读，issue #22 第一部分）。
