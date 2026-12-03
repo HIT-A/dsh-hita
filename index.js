@@ -36,6 +36,7 @@ const GUIDANCE = `
 - hita_overview  今天与本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况。做任何规划前先看它。
 - hita_schedule  某一天或某一周的课表（含当天的考试）。
 - hita_empty_rooms 某天某几节的空闲教室（只读；需要已登录教务会话，目前只支持本部本科）。
+- hita_room_usage 按教室反查某一天各节的占用（占用 / 空闲 / 未知，能补课程名 / 教师 / 周次；只读；同样只支持本部本科）。
 - hita_exams     考试与成绩的读与写；考试会同时进课表网格。
 - hita_plans     计划的读与写（add / update / toggle / delete）。
 - hita_goals     目标的读与写，支持关键结果清单。

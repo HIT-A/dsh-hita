@@ -27,11 +27,12 @@
 
 ## 给智能体的能力
 
-十一个工具，与页面用同一份数据、同一套周次与节次算法：
+十二个工具，与页面用同一份数据、同一套周次与节次算法：
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
 - `hita_empty_rooms` — 某天某几节的空闲教室（**只读**，需要教务会话，目前只支持本部本科）
+- `hita_room_usage` — 按教室反查某天各节占用（**只读**；占用 / 空闲 / 未知三态，能补课程 / 教师 / 周次）
 - `hita_exams` — 考试与成绩的读写（新增考试会自动算它占第几节）
 - `hita_plans` — 计划读写（list / add / update / toggle / delete）
 - `hita_goals` — 目标读写，支持关键结果
@@ -740,6 +741,128 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 会话按「3 个时段 × 2 个教学楼」核对。真实会话失效时返回 `session-expired`、不会退化成
 空数组，这一点已用真实端点验证。
 
+### 教室使用状况（只读）
+
+空闲教室的反向查询：给定教室与日期，返回该教室当天逐块的占用、课程与教师。
+页面入口在「更多功能 → 教室使用状况」，与 `hita_empty_rooms` 并列但互不影响。
+
+**为什么能复用网格**
+
+教务的 `POST /kjscx/queryKjs` 本来就返回「某教学楼 × 某周 × 42 格」的完整占用网格
+（7 天 × 6 个两节块，`kjs_icon01` = 占用）。空教室查询是「按星期 + 节次从网格里筛空格」，
+教室使用状况是「按教室名定位教学楼，取整周网格后切出目标教室那一行」。因此：
+
+- 同楼多间教室**只发一次** `queryKjs`；跨楼按楼各一次；
+- 不需要 `场地` 下拉（`pageCddm` 留空，与上游 `BenbuEASWebSource` 一致）；
+- 解析、42 格结构、图标判据与空教室共用同一份 `parseEmptyClassroomHtml`。
+
+**代码分层**
+
+- `lib/room-usage.js`：参数校验（`validateRoomUsageQuery`）、教室名解析
+  （`parseRoomInput` / `parseRoomList`）、教学楼匹配（`matchBuildings`）、网格切行
+  （`findGridRoom` / `canonicalRoomToken`）、本地课表叠加（`courseForSlot`）、
+  抓取与缓存（`fetchRoomUsage`）。
+- `lib/empty-rooms.js` 导出可共用的最小接口：`validateClassroomBase`（日期 / 校区 /
+  学期 / 教学周）、`fetchBuildings`、`fetchBuildingRooms`、缓存读写
+  （`readCacheEntry` / `writeCacheEntry` / `removeCacheEntry` / `makeCacheEntry` /
+  `cacheResponse` / `notice` 文案）。缓存上限、按学期清理、损坏自愈仍然只有一份实现。
+- `lib/routes.js`：`actions.roomUsage` 与 `GET /api/hita/room-usage`；
+- `lib/tools.js`：`hita_room_usage`；
+- `client.js`：更多功能卡片 + 页面 + 三态结果区。
+
+**参数与教室名**
+
+- `date` 必填；`beginSection` / `endSection` 默认 1 / 12，取 1-12 且 end ≥ begin；
+- `campus` 默认当前学期校区，只支持 `benbu`；
+- `rooms` 必填，字符串（逗号 / 顿号 / 分号分隔）或数组；一次最多 8 间；
+- 教室名先去掉空格与各种横线，再拆「楼名提示 + 房间号」：
+  `正心603` → `正心` + `正心603`；`正心楼-正心603` → `正心楼` + `正心603`；
+  `二区主楼101` → `二区主楼` + `二区主楼101`。
+- 楼名先精确匹配楼名/代码，再按「去掉楼 / 教学楼后缀」做前缀匹配（`正心` → `正心楼`）；
+  多个候选返回 `ambiguous-building`，没有候选返回 `unknown-building` 并带回真实楼名列表。
+- 没有房间号（`游泳馆二楼泳道`）在参数校验阶段就返回 `unknown-room`，不会先打教务。
+- 教室行匹配会把网格行名、课程教室名都归一成「只留房间号」再比较：
+  `正心603` / `正心楼-正心603` / `一校区-正心楼-正心603` 都落到 `603`。
+
+**三态与课表叠加**
+
+- 每个两节块用 `availabilityOf` 判定：有占用 → `occupied`，有未知 → `unknown`，
+  都没有 → `free`。网格粒度就是两节块，`begin/end` 只筛「相交的块」，不能拆开判断；
+  `timeRange` 是该块真实起止时刻。
+- `occupied` 时从 `state.courses` 找「同教室 + 同星期 + 周次命中 + 节次相交」的课，
+  补 `course` / `teacher` / `weeks`，标 `source:"timetable"`；多份课表里的同一条课按
+  内容去重。匹配不到就不编，标 `source:"grid-only"`。
+- 占用以教务网格为准，本地课表不参与判定；它只回答「被什么课占」。
+- 拿不到网格（无会话 / 会话过期 / 网络）时：有同参数缓存先回落缓存；没有缓存则
+  `ok:false` + `reason`，同时把每块标 `unknown`，**不返回空数组冒充全天空闲**。
+
+**接口与工具**
+
+```
+GET /api/hita/room-usage?date=2026-10-12&rooms=正心603,致知21&campus=benbu
+GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
+```
+
+工具 `hita_room_usage` 参数：`rooms` / `date` 必填，`beginSection` / `endSection` /
+`campus` / `force` 可选。返回按教室分组：
+
+```jsonc
+{
+  "ok": true, "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
+  "beginSection": 1, "endSection": 12, "timeRange": "08:00-22:15",
+  "rooms": [{
+    "name": "正心楼-正心603", "room": "正心603", "building": "正心楼",
+    "slots": [
+      { "section": 1, "timeRange": "08:00-09:45", "status": "occupied",
+        "course": "等离子体物理", "teacher": "王莹", "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        "source": "timetable" },
+      { "section": 3, "timeRange": "10:00-11:45", "status": "free" },
+      { "section": 5, "timeRange": "13:45-15:30", "status": "occupied", "source": "grid-only" },
+      { "section": 7, "timeRange": "15:45-17:30", "status": "unknown" }
+    ]
+  }],
+  "count": 1, "dataSource": "jwts",
+  "source": "live", "cached": false, "stale": false, "sessionExpired": false,
+  "fetchedAt": "2026-10-12T05:12:00.000Z", "checkedAt": "2026-10-12T05:12:00.000Z",
+  "dataFrom": { "fetchedAt": "2026-10-12T05:12:00.000Z", "queryDate": "2026-10-12",
+    "campus": "benbu", "sessionSavedAt": "2026-10-12T04:50:00.000Z" }
+}
+```
+
+`status` 只有 `occupied` / `free` / `unknown`；`source`（顶层）仍只会是 `live` / `cache`，
+缓存命中时的 `stale` / `sessionExpired` / `dataFrom` / `notice` 与空教室完全同义。
+部分教学楼失败时：成功的楼照常返回，失败楼的教室逐块 `unknown` 并带 `reason` /
+`message`，整体 `ok:true` + `partial:true` + `warnings`，结果**不写缓存**；全部楼失败才
+整体 `ok:false`。
+
+**共用缓存**
+
+- 与空教室写同一个 `empty-rooms-cache.json`（独立文件、原子写、最近 200 条、按学期清理、
+  损坏自愈），键为 `room-usage\0学期\0日期\0起节\0止节\0校区\0教室列表`，
+  与空教室的查询键不会互相覆盖；`clearEmptyRoomsCache()` 同时清两者的进程内缓存。
+- 教室使用状况 TTL 60 秒；成功才写缓存，部分失败会删掉该键的旧缓存，下一次重试。
+- 缓存条目结构仍是 `{ ok:true, rooms:[...] }`，所以两种查询共用同一份 `normalizeCacheEntry`
+  与 `cloneResult`；`cloneResult` 会深拷贝 `slots` 与 `weeks`，调用方修改结果不会污染缓存。
+- 没有会话 / 会话过期 / 网关失效 / 断网时，有缓存先回落并带 `notice`；没有缓存如实失败。
+
+**页面（更多功能 → 教室使用状况）**
+
+- 表单：日期、起始节 / 结束节（默认 1 / 12）、校区、教室文本框（逗号分隔，接受三种写法）。
+  非 `benbu` 时明确提示并禁用查询；空教室列表、超过 8 间、日期非法、结束节小于起始节
+  都在前端就地提示。
+- 结果：每间教室一张卡，逐块显示「第几节 + 时刻 + 状态」；占用格带课程 / 教师 / 周次，
+  `grid-only` 与 `unknown` 各自有可读说明。顶部显示日期 / 第几周、教室数、来源与抓取时间；
+  缓存 / 过期横幅、重新登录、网络失败重试与空教室页一致。
+- 只读：页面只调 `GET /api/hita/room-usage`，不写 `state.json`、不写快照、不触发导入。
+
+**未实测**
+
+- 当前环境的本部会话已过期（真实教务返回 401 / `页面过期`），**没有用有效会话做线上成功比对**；
+  成功路径用本地假教务覆盖，真实端点只验证了「会话失效不退化」。
+- 沿用空教室已核对的请求参数与上游 `BenbuClassroomParser` 的 42 格结构；`场地` 下拉是否
+  真能选单间**未实测**，本实现不依赖它。
+- 网格按两节块给状态，无法回答「同一块里第 1 节有课、第 2 节没课」这种更细的差异。
+
 ### 回退
 
 每次导入**前**自动存一份快照（`~/.dsh/<profile>/hita/snapshots/`，保留最近 8 份）。
@@ -754,7 +877,7 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 页面导入状态栏的「详情」里常显完整路径与命中的规则。写入是原子替换 + 串行队列：
 页面自动保存和智能体写入同时发生也不会留下半个 JSON。
 
-同一目录下的 `empty-rooms-cache.json` 是空闲教室的独立缓存（原子写、最近 200 条、
+同一目录下的 `empty-rooms-cache.json` 是空闲教室与教室使用状况共用的独立缓存（原子写、最近 200 条、
 按学期清理、损坏自愈），不属于 `state.json` 的业务数据；删掉它只会让下一次查询回源。
 
 ## 导入既有数据
@@ -797,7 +920,7 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 - 「今日」页的计划是**当天**（按日期）与**每周几**（按重复）两类计划的并集。
 - 联网导入要一个能跑起来的 Edge 或 Chrome；只用独立临时 profile，不碰你日常浏览器的会话。
 - 教务里还没出分的课程不会进成绩表，不会去猜一个绩点。
-- **空闲教室只支持本部本科**，且日期必须落在 `state.term` 的开学日与总周数之内；学期信息
+- **空闲教室与教室使用状况只支持本部本科**，且日期必须落在 `state.term` 的开学日与总周数之内；学期信息
   不准时先改学期设置或重新导入。不传 `building` 时会并发查询全部教学楼（8 栋分两波），
   单栋失败不算整体失败；成功结果同时进内存与 `empty-rooms-cache.json`（单栋 / 指定教学楼
   60 秒、全部教学楼 10 分钟，最近 200 条，按学期清理），`force` 可绕过缓存真实请求一次。

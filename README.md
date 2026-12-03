@@ -9,14 +9,14 @@
 - **考试**：待考 / 已考 / 日期未识别三段 + 倒计时；右侧成绩区给加权学分绩、学分分布与按学期的成绩表；下方新增「学分进度」：培养方案要求、学分类别与课组树
 - **计划**：计划（按天或按周几、可带时间与优先级）与目标（周期、截止、关键结果自动折算进度）
 - **今日哈工大**：今日哈工大公告公示 + 新闻快讯，新闻网学校要闻 / 综合新闻 / 媒体看工大 / 热点专题
-- **更多功能**：卡片式入口，收低频工具；目前有**空教室查询**（日期 / 节次 / 校区 / 教学楼，结果显示来源与抓取时间、过期缓存横幅与重新登录；只读）
+- **更多功能**：卡片式入口，收低频工具；目前有**空教室查询**（日期 / 节次 / 校区 / 教学楼，结果显示来源与抓取时间、过期缓存横幅与重新登录；只读）与**教室使用状况**（按教室反查某天各节占用，补课程 / 教师 / 周次，按两节块给状态；只读）
 - **智能体**：工作区与会话的二级页，点一条进对话，可新建会话
 
 ## 版本与兼容
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.8.0** — 新增只读的选课建议（2026-12-01） |
+| 插件版本 | **1.9.0** — 新增只读的教室使用状况查询（2026-12-03） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -65,7 +65,7 @@
 > 与解析样例上验证过流程与解析。用这三条链路导入时，请把结果当作待验证：
 > 可能出现拿不到数据、字段错位或课表对不上的情况。
 >
-> **空闲教室也只实测本部本科**；本部研究生、深圳、威海会明确返回 `unsupported-campus`，
+> **空闲教室与教室使用状况也只实测本部本科**；本部研究生、深圳、威海会明确返回 `unsupported-campus`，
 > 不会用空列表假装查到了。
 >
 > 本地直接手改课表、手动录考试与成绩、计划、目标、资讯这几块不受影响，四个校区都能用。
@@ -149,7 +149,7 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
 ## 更多功能（低频工具入口）
 
 顶栏的「更多功能」是一个卡片式入口页，用来收低频工具，避免往核心页签里塞东西。
-第一张卡是**空教室查询**；卡片由 `client.js` 的 `MORE_FEATURES` 注册表驱动，
+目前有**空教室查询**与**教室使用状况**两张卡；卡片由 `client.js` 的 `MORE_FEATURES` 注册表驱动，
 以后加功能只需要加一项（`id` / 标题 / 一句话说明 / 组件），页面壳不用改。
 
 **空教室查询页**
@@ -170,6 +170,87 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
 - **只读边界**：页面只负责查询与展示，不写 `state.json`、不写快照、不改课表/考试/成绩、
   不触发导入；缓存仍由宿主维护（`empty-rooms-cache.json`），页面不直接读写该文件。
 - **今日页**：只保留「查空教室 →」轻量入口，点击跳到本页；不再在今日页放第二套查询 UI。
+
+**教室使用状况页**
+
+- **参数**：日期（默认今天）、起始节 / 结束节（默认 1-12，整天）、校区（默认当前学期校区）、
+  教室（一个或多个，逗号分隔；`正心603` / `正心楼-正心603` / `正心 603` 三种写法都认）。
+  只调用 `GET /api/hita/room-usage?date=&rooms=&begin=&end=&campus=`，没有写接口。
+- **结果**：按教室分组逐块列出「第几节 / 时刻 / 状态」；占用格能补出
+  `course` / `teacher` / `weeks`（来自本地课表），补不到就标「教务占用；本地课表里没有
+  对应课程」（`source:"grid-only"`）；`unknown` 会说明「教务网格认不出，未当成空闲」。
+  顶部显示日期 / 周次、教室数、来源与抓取时间；缓存命中与过期横幅与空教室一致。
+- **状态**：未登录 / 会话过期且无缓存 → 引导登录；网络失败 → 重试；参数或教室名有误
+  （如「游泳馆二楼泳道」没有房间号）→ 就地 / 服务端给出可读原因；非本部本科明确
+  「只支持本部本科」并禁用查询。
+- **只读边界**：只读查询，不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；
+  缓存仍由宿主维护（与空教室共用的 `empty-rooms-cache.json`）。
+
+## 教室使用状况（只读）
+
+空教室查询的反向：给定教室与日期，回答「这间教室这一天什么时候被占、被什么课占」。
+数据源与空教室完全相同（`/kjscx/queryKjs` 的整周占用网格），只是在插件侧反过来切行：
+先按教室名定位教学楼，拿该楼整周网格，再切出目标教室那一行。**同楼多间教室只发一次请求**。
+
+**HTTP**（只注册 GET）：
+
+```
+GET /api/hita/room-usage?date=2026-10-12&rooms=正心603,致知21&campus=benbu
+GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
+```
+
+**agent 工具** `hita_room_usage`：`rooms`（必填，一个或多个教室，逗号分隔）、`date`
+（必填，yyyy-mm-dd）、`beginSection` / `endSection`（可选，默认 1 / 12）、`campus`
+（可选，默认当前学期校区）、`force`（可选，默认 false）。工具描述写明只读、三态语义与
+缓存来源。
+
+**返回**（工具与 HTTP 同一结构，节选）：
+
+```jsonc
+{
+  "ok": true, "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
+  "beginSection": 1, "endSection": 12, "timeRange": "08:00-22:15",
+  "rooms": [{
+    "name": "正心楼-正心603", "room": "正心603", "building": "正心楼",
+    "slots": [
+      { "section": 1, "timeRange": "08:00-09:45", "status": "occupied",
+        "course": "等离子体物理", "teacher": "王莹", "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        "source": "timetable" },
+      { "section": 3, "timeRange": "10:00-11:45", "status": "free" },
+      { "section": 5, "timeRange": "13:45-15:30", "status": "occupied", "source": "grid-only" },
+      { "section": 7, "timeRange": "15:45-17:30", "status": "unknown" }
+    ]
+  }],
+  "count": 1, "dataSource": "jwts",
+  "source": "live", "cached": false, "stale": false, "sessionExpired": false,
+  "fetchedAt": "2026-10-12T05:12:00.000Z", "checkedAt": "2026-10-12T05:12:00.000Z",
+  "dataFrom": {
+    "fetchedAt": "2026-10-12T05:12:00.000Z", "queryDate": "2026-10-12",
+    "campus": "benbu", "sessionSavedAt": "2026-10-12T04:50:00.000Z"
+  }
+}
+```
+
+- `status` 只有 `occupied` / `free` / `unknown`。`unknown` 表示教务网格认不出或本次拿不到，
+  **绝不当成空闲**；拿不到网格时返回 `ok:false` + `reason`（`no-cookie` /
+  `session-expired` 等），同时把逐块状态标成 `unknown`，不返回空数组冒充全天空闲。
+- 网格的粒度是教务的**两节连排块**（1-2 / 3-4 / … / 11-12）。`begin` / `end` 筛出与请求
+  区间相交的块，但一个块内的两节不能拆开判断；`timeRange` 是这个块的真实起止时刻。
+- 占用以教务网格为准；本地课表只负责补 `course` / `teacher` / `weeks`，补不到标
+  `source:"grid-only"`，不编课程名。
+- 教室名容错：`正心603` / `正心楼-正心603` / `正心 603` 解析到同一间；`游泳馆二楼泳道`
+  这类不在空教室体系内的写法返回 `unknown-room`（HTTP 200 + 可读 `message`），`L712`
+  找不到对应教学楼时返回 `unknown-building` 并带回可选楼名。
+- 缓存与空教室**共用同一份** `empty-rooms-cache.json` 与同一套 `source` / `stale` /
+  `sessionExpired` / `dataFrom` / `notice` 语义；教室使用状况的缓存键带 `room-usage` 前缀，
+  两者互不覆盖。TTL 60 秒；部分教学楼失败的结果不缓存，下一次重试。
+- 只支持本部本科（`benbu`）；其它校区 `unsupported-campus`。
+
+**未实测的部分**：当前环境保存的本部会话已过期（真实教务返回 `401` / `页面过期`），
+没有用有效会话做线上成功比对。实现沿用空教室已核对的请求参数与
+`BenbuClassroomParser` 的 42 格结构（7 天 × 6 个两节块）；`场地` 下拉是否能选单间
+**未实测** —— 本实现不依赖它，始终取整楼网格后切行。上述成功路径用本地假教务覆盖，
+真实会话失效时返回 `session-expired`、不会退化成空数组，这一点已用真实端点验证。
 
 ## 学分进度与培养方案（只读）
 
@@ -323,7 +404,7 @@ true 跳过本地缓存真实请求一次）。工具描述里写明只读、会
 `hita_overview` · `hita_schedule` · `hita_empty_rooms` · `hita_exams` · `hita_plans` · `hita_goals` · `hita_courses` · `hita_news` · `hita_update_check` · `hita_curriculum` · `hita_advising`
 
 均已注册在 agent 工具目录里，与页面共用同一份 `state.json` 与同一套周次/节次算法
-（`hita_empty_rooms` 是唯一的只读联网查询）。
+（`hita_empty_rooms` 与 `hita_room_usage` 是仅有的只读联网查询）。
 `hita_courses` 的 `import` 动作就是上面那条联网导入链路，`campus` 参数取
 `benbu`（本部本科）/ `benbu-grad`（本部研究生）/ `shenzhen` / `weihai`。
 
@@ -338,6 +419,7 @@ node scripts/check-client.mjs    # 槽位形状、词条对齐、纯函数、各
 node scripts/check-host.mjs      # 存储、周次、考试落节、成绩折算、工具文本、HTML 解析、xls/xlsx/csv/txt 导入、导入去重
 node scripts/check-offline.mjs   # 只跑解析纯函数（无网络）
 node scripts/check-empty-rooms.mjs  # 空闲教室：假教务端到端、并发与顺序、落盘缓存 / 会话过期回落 / 损坏自愈 / 条数上限
+node scripts/check-room-usage.mjs   # 教室使用状况：教室名容错、同楼合并请求、课表叠加、共用缓存、三态与部分失败
 node scripts/check-campuses.mjs  # 四个校区：注册表、解析器、以及本地假教务上的端到端导入
 node scripts/check-update.mjs    # semver 比较与更新检查（假 registry，不联网）
 node scripts/check-ics-export.mjs  # .ics 导出：RRULE / 单双周 / 拆分 / 转义 / 折行 / 导出再导入
