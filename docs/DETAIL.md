@@ -27,7 +27,7 @@
 
 ## 给智能体的能力
 
-十一个工具，与页面用同一份数据、同一套周次与节次算法：
+十四个工具，与页面用同一份数据、同一套周次与节次算法：
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
@@ -38,6 +38,9 @@
 - `hita_courses` — 课程读写，以及联网从教务导入（用已保存的会话）
 - `hita_news` — 今日哈工大六栏目，可刷新、可过滤
 - `hita_curriculum` — 培养方案与学分进度（只读，`get` / `refresh` / `gaps`）
+- `hita_progress` — 本部学习进度（只读，实时：必修汇总 / 学分类别 / 模块完成情况）
+- `hita_credit_requirements` — 本部毕业学分要求（只读，实时；缺参数时返回可选项）
+- `hita_selection` — 本部学生选课（只读，实时：已选 + 一个类别的备选，含时间 / 学分 / 余量）
 - `hita_advising` — 选课候选 / 建议 / 冲突（**只读，不提交选课**）
 - `hita_update_check` — 只读查询插件是否有新版本（含兼容性、Release 链接与安装提示），不会安装
 
@@ -493,85 +496,104 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 `GET /import/template?format=xls|xlsx|csv|txt`（模板下载）。上传走 base64，请求体上限
 12 MB；本地路径入口与 ICS 一样只读用户指定的文件。
 
-### 培养方案与学分进度（只读）
+### 培养方案、学习进度与选课（只读，按校区）
 
-「考试」页签下方的「学分进度」读的是教务培养方案查询，只读：不写课表、不写快照、
-不触发导入；唯一会回存的是网关轮换后的会话 Cookie。
+这一块有两条链路，由 `lib/campuses.js` 的 `features.curriculum` / `features.advising`
+开关分派：
 
-数据流：页面点「读取学分进度」→ `POST /api/hita/curriculum/refresh` → `lib/curriculum.js`
-按顺序查询 → 成功后写 `state.curriculum`，失败保留上一次成功结果并把原因返给页面。
-
-| 用途 | 接口（均 POST，`sf_request_type=ajax`） | 请求体 |
+| 校区 | 链路 | 实现 |
 |---|---|---|
-| 学籍身份 | `/UserManager/queryxsxx` | 空表单（Referer `/authentication/main`） |
-| 学籍标识 | `/cjgl/cjzhtjcx/cjcx/getXs` | JSON `{xjidorxh}` |
-| 当前学期 | `/cjgl/cjzhtjcx/cjcx/queryqxnxq` | 空表单 |
-| 培养方案 id | `/cjgl/cjzhtjcx/cjcx/queryfahHljdx`，拿不到再试 `/queryfah` | 表单 `xh`、`pylx`、`falxdm=1` |
-| 已修学分汇总 | `/cjgl/cjzhtjcx/cjcx/queryBxkqk` | JSON `xjid`、`zyfxdm`、`pylx`、`fah`、`xh`、`nj`、`jzxnxq` |
-| 学分类别要求 | `/cjgl/cjzhtjcx/cjcx/queryXflbyq1` | JSON 上面几项 + `current=1`、`pageSize=200` |
-| 培养课组 | `/cjgl/cjzhtjcx/cjcx/queryMkyq` | JSON 公共字段 |
-| 课组内课程 | `/cjgl/cjzhtjcx/cjcx/queryFaKzkc` | JSON 公共字段 + `kzid`、`kzlx=0`、`kzmc`、`nj` 等 |
+| 本部本科 | 旧版 EAS HTML：`/jdcx`、`/pyfa`、`/kbcx`、`/xsxk` | `lib/benbu-eas.js` + `lib/html-table.js` |
+| 深圳 | 原有 JSON：`/cjgl`、`/Xsxk` | `lib/curriculum.js` / `lib/selection.js`（本次未改） |
+| 本部研究生 / 威海 | 未适配 | 返回 `unsupported-campus` |
 
-数据落 `state.curriculum`：`planId` / `studentType` / `grade` / `fetchedAt` / `source` /
-`totalRequired` / `totalCompleted` / `categories[]` / `groups[]` / `notices[]`。
-课组按服务端的嵌套 `children` 摊平成带 `parentId`、`depth` 的列表；`depth` 用递归层级算。
-只读取「未修满的叶子课组」的课程清单（最多 40 个、每个最多 5 页、并发 3）。
+#### 本部三个只读接口
+
+三个接口都是**实时查询**，不写 `state.json` 业务字段、不写快照、不触发导入、不提交选课；
+只有网关轮换后的 Cookie 回存 `session.json`。返回体都带 `fetchedAt`。
+
+| 接口 | 工具 | 数据源 | 主要字段 |
+|---|---|---|---|
+| `GET /api/hita/progress` | `hita_progress` | `GET /jdcx/queryXsjdcx` | 必修汇总（门数 / 学分 / 未完成）、学分类别、模块完成情况、`termLabel` |
+| `GET /api/hita/credit-requirements` | `hita_credit_requirements` | `POST /pyfa/queryPyfx` | 专业方向、模块代码 / 名称 / 要求门数 / 要求学分 / 是否必修 / 课程类别、课程类别学分 |
+| `GET /api/hita/selection` | `hita_selection` | `/kbcx/queryXsxkXq` → `/xsxk/queryYxkc` → `/xsxk/queryXsxk` → `queryXsxkList` | 已选课程（含时间 / 教师 / 地点 / 学分 / 性质）、一个类别的备选课程 |
+
+**学习进度页面**分三块，各自独立解析：必修汇总（横表或「标签行 + 数值行」都认）、
+学分类别要求、模块要求。模块表可能把「已完成 / 要求」放在同一个单元格（用 `|` 或换行），
+解析器按表头里出现的顺序取两值；读不到就留 `null`，不用 0 冒充已修满。
+
+**毕业学分要求**必须先选 `pageBbh` / `pageYxdm` / `pageZydm`。参数来源顺序：
+
+1. 调用方显式传入 `bbh` / `yxdm` / `zydm`；
+2. 页面表单里已经选中的值；
+3. 都没有 → `need-parameters`，并把页面下拉框的可选项放进 `options` 返回。
+
+解析器按表头文字认「专业方向 / 模块要求 / 课程类别学分」三块表；有合并表头时按字段
+分别取列。返回的 `modules[]` 字段：`code` / `name` / `requiredCourses` / `requiredCredits` /
+`requiredNature`（`true` 必修 / `false` 选修 / `null` 未知）/ `category`。
+
+**学生选课**：
+
+1. `GET /kbcx/queryXsxkXq?xnxq=<学期>` 取整学期已选课程（字段最全）；
+2. `GET /xsxk/queryYxkc?pageXnxq=<学期>` 补「上课信息」里的时间 / 教师 / 地点；
+   失败只降级为「时间未知」，不拖垮整次查询；
+3. `GET /xsxk/queryXsxk?pageXklb=<类别>` 取查询页，按页面自己的 `<form action/method>`
+   和字段提交到 `queryXsxkList`，拿到一个类别的备选课程。默认类别 `bx`（必修），
+   可用 `category` 换；不在选课时间范围内时照样查询，但返回
+   `inSelectionWindow:false` 与页面提示。
+
+时间解析支持 `[1-17周]星期二第5,6节◇致知21`、`[1,3-9周]`、`周四9,10,11,12节`、
+`{2-16周}`（实验课，无星期节次 → 时间未知）。不连续节次拆成多个 slot；
+0 学分课程保留，不拿来做学分效率排序；同一课程代码的多个教学班按行保留。
 
 失败分级：`no-cookie` / `session-expired` / `gateway-login` / `network-error` /
-`parse-error`；本部研究生明确 `unsupported-student-type`。汇总接口 404 视为「教务暂未提供
-汇总学分」，totals 存 `null` 并记 notice，而不是 0；类别 / 课组请求失败只记 notice，
-不把整次刷新判死。页面会显示「刷新失败，下面是上一次成功结果」并保留数据时间。
+`parse-error`；`semester` 写错是 `bad-request`；缺培养方案参数是 `need-parameters`。
+登录页 / 页面过期 / 401/403 都归到会话类失败，不用空数组冒充。
 
-```jsonc
-// GET /api/hita/curriculum
-{ "ok": true, "curriculum": { "fetchedAt": "2026-12-01T12:00:00.000Z", "totalRequired": 162.5,
-  "totalCompleted": 89.5, "categories": [/* … */], "groups": [/* … */] },
-  "gaps": { "categories": [/* 未修满，按剩余学分降序 */], "groups": [] } }
-```
+#### 页面与 `state.curriculum`
 
-工具 `hita_curriculum` 的 `action` 取 `get` / `refresh` / `gaps`；`gaps` 的输出就是选课建议的
-输入。拿不到时会带上 `reason` 与最近一次成功结果，不会编一个「已修满」。
+页面「考试」页签下方的「学分进度」仍走：
 
-> **未实测 / 校区归属待确认**：本环境没有可用教务会话，这一节只在本地假教务上跑通。
-> 上游参考实现把同一组接口命名为 `ShenzhenCredit*`，并把入口限制在深圳 Web 教务；
-> issue 指定的是本部链路，需要在真实本部会话上确认接口确实存在，否则应把功能显式限制到
-> 实际校区并在页面上写清楚，而不是让用户看到 `parse-error`。
+- `GET /api/hita/curriculum` 读上一次成功结果；
+- `POST /api/hita/curriculum/refresh` 联网刷新一次，成功后写 `state.curriculum`。
 
-### 选课建议（只读）
+本部刷新时：`fetchProgress` + `fetchCreditRequirements`（参数缺失只记 notice）→
+`curriculumFromBenbu` 组装。模块要求以 `/pyfa` 的清单为准，用学习进度里的同名模块
+补 `completed` / `passed`；没有完成情况的模块保留 `null`，页面显示「—」。
+`state.curriculum` 新增 `sourceLabel` / `remainingCourses`，`normalizeCurriculum` 允许
+`completed` / `completedCourses` 为 `null`（之前会被强行改成 0）。
 
-`hita_advising` 读选课模块的候选与已选课程，结合培养方案缺口与当前课表给出建议。
-**不提交选课**：实现里没有 `/Xsxk/addGouwuche` 或任何写请求；不可逆的选课提交要单独讨论。
+深圳刷新仍走 `lib/curriculum.js` 的 `/cjgl` JSON 接口，路径与解析器未改。
 
-| 用途 | 接口（POST 表单，`sf_request_type=ajax`） | 说明 |
-|---|---|---|
-| 当前选课学期 | `/Xsxk/queryXkdqXnxq` | `p_pylx` → `p_xn` / `p_xq` |
-| 已选课程 + 选课池 | `/Xsxk/queryYxkc` | `p_xkfsdm=yixuan`；响应带 `yxkcList` 与 `xkgzszList` |
-| 候选课程 | `/Xsxk/queryKxrw` | 每个池先 `queryYxkc` 初始化，再按 `pageNum/pageSize` 翻页；响应 `kxrwList.list` |
+工具 `hita_curriculum` 的 `action` 取 `get` / `refresh` / `gaps`；`gaps` 的输出是
+选课建议的输入。拿不到时带 `reason` 与最近一次成功结果，不编一个「已修满」。
 
-候选课程的时间来自 `pkjgmx` HTML 片段或结构化 `sksjList`，解析为
-`slots: [{dayOfWeek, beginSection, sectionCount, weeks}]`。解析不出的候选保留，
-但会明确标「时间未知，冲突未确认」，不会静默当成无冲突。
+#### 选课建议（只读）
 
-冲突检测（`lib/advising.js`）：
+`hita_advising`：`candidates` 列候选，`suggest` 排序，`conflicts` 只列冲突。
+**不提交选课**：`lib/benbu-eas.js` / `lib/selection.js` 都没有提交 / 购物车写路径。
 
-- 两段时间冲突 = 同一天 ∧ 节次区间相交 ∧ 周次相交；现有课程、已选课程与考试都算占用；
-- 服务端 `sfkct` / `ctkcxx` 标记优先，命中即硬过滤；
-- 硬过滤的候选进 `excluded`，理由里点名撞了哪门课、哪几节；
-- `conflictsInWeek(state, week)` 是课表内部冲突检测的共用实现，返回两两重叠的课程。
+- 本部候选来自 `hita_selection` 的备选课程；已选课程同时计入占用时段；
+- 缺口优先读 `state.curriculum`；还没刷新过时实时读一次学习进度（`/jdcx`），
+  让缺口排序仍可用，并说明模块要求可能缺失；
+- 深圳继续用原有 `/Xsxk/` JSON 链路与 `state.curriculum`。
 
-排序：命中未修满课组 / 类别（最高权重）→ 不与已有安排冲突（硬条件）→ 地点可衔接
-（`lib/campus-map.js`）→ 学分效率（credits / 每周节数）→ 余量（过低标「可能选不上」）。
+冲突检测（`lib/advising.js`）：同一天 ∧ 节次区间相交 ∧ 周次相交；现有课程、已选课程、
+考试都算占用；服务端冲突标记优先；硬过滤的候选进 `excluded`，理由点名撞了哪门。
 
-楼栋规则：`lib/campus-map.js` 只录了楼名，**坐标留空**。同楼 → `same-building`；
-同校区不同楼、未知楼栋 → `unknown`（附「楼栋间距未录入」）；明确校区不同 → `cross-campus`，
-提示预留往返时间。不猜距离，也不把 unknown 当同楼。
+排序：命中未修满课组 / 类别 → 不冲突（硬条件）→ 地点可衔接（`lib/campus-map.js`）→
+学分效率 → 余量（过低标「可能选不上」）。楼栋坐标留空：同楼能判定，不同楼 / 未知楼
+标 `unknown`，跨校区提示预留往返时间；不猜距离。
 
-失败分级与培养方案一致；`semester` 格式错误是 `bad-request`。整个查询只读，
-不写 `state.json`，只有网关轮换的 Cookie 回存 `session.json`。
+#### 实测边界
 
-> **未实测 / 校区归属待确认**：`/Xsxk/` 这组接口在上游参考实现里属于深圳 Web 教务；
-> issue 指定的是本部链路。实现复用本部会话与 `/Xsxk/` 路径，真实校区需维护者确认。
-> `/zxjh/queryZxkc` 是本部旧版 HTML 执行计划，与本组 JSON 接口不是同一套协议，未混用。
+- 本部这组页面**没有可用教务会话，未在真实教务上跑通**。自检里的 HTML 是按 issue #28
+  记录的 2026-12-02 表头与样例行构造的 fixture，不是原始抓包。
+- `/pyfa/queryPyfx` 的参数联动、`/xsxk/queryXsxkList` 的完整表单参数名尚未抓到一手值；
+  前者用 `need-parameters` 暴露选项，后者按页面表单提交；页面若用 JS 而非表单查询，
+  会返回可读 warning，不伪造空列表。
+- 「必修汇总」被当作总学分要求展示；如果教务页面另有总学分口径，以页面为准。
+- 深圳 `/cjgl` 与 `/Xsxk` 链路保留但本次没有真实账号重测。
 
 ### 空闲教室（只读）
 
