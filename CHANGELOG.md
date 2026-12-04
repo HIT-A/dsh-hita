@@ -3,6 +3,37 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.9.0 — 2026-12-03
+
+新增只读的「教室使用状况」查询：按教室反查某一天的占用（issue #29）。
+
+- 新工具 `hita_room_usage` 与 `GET /api/hita/room-usage`：`date` + `rooms`（一个或多个，
+  逗号分隔，接受 `正心603` / `正心楼-正心603` / `正心 603` 三种写法），可选
+  `beginSection` / `endSection`（默认 1-12）与 `force`。它不替代 `hita_empty_rooms`，
+  两者共用解析与缓存，但参数、接口、页面各自独立。
+- 直接复用 `/kjscx/queryKjs` 的整周占用网格：先按教室名定位教学楼，再切出目标教室那一行；
+  **同楼多间教室只发一次请求**。状态只有 `occupied` / `free` / `unknown`，认不出的格子
+  与拿不到网格的格子都标 `unknown`，绝不当成空闲；无会话且无缓存时如实返回
+  `no-cookie` / `session-expired`，同时给出逐块 `unknown`，不用空数组冒充全天空闲。
+- 占用格从本地课表补 `course` / `teacher` / `weeks`，补不到标 `source:"grid-only"`；
+  占用本身以教务网格为准，本地课表不参与判定。多份课表里的同一条课按内容去重。
+- 教室名容错与非标准教室：`游泳馆二楼泳道` 这类没有房间号的写法返回 `unknown-room`；
+  `L712` 找不到对应教学楼时返回 `unknown-building` 并带回可选楼名，不抛异常。
+- 缓存与空教室共用 `empty-rooms-cache.json` 与同一套 `source` / `stale` /
+  `sessionExpired` / `dataFrom` / `notice` 语义（键带 `room-usage` 前缀，TTL 60 秒；
+  部分教学楼失败不缓存）；缓存条目新增 `slots` 的深拷贝，调用方改结果不会污染缓存。
+- 「更多功能」新增「教室使用状况」卡片与页面：日期 / 节次 / 校区 / 教室表单，
+  逐块三态、课程 / 教师 / 周次、`grid-only` 与 `unknown` 说明、来源与过期缓存横幅、
+  登录与重试入口；窄屏表单纵向排列。
+- `scripts/check-room-usage.mjs`（13 项）：教室名三种写法、非标准教室、同楼合并请求、
+  跨楼分组、课表叠加、begin/end 裁剪、共用缓存（TTL / 清内存后落盘命中 / force /
+  无会话回落 / 会话过期回落）、无缓存失败、与空教室的交叉验证、部分失败与失败分级。
+  宿主自检补 `hita_room_usage` 工具 / 路由 / 只读断言；client 自检补卡片、表单默认值、
+  三态结果、缓存横幅与窄屏断言。`npm run check` 全绿。
+- 说明：当前环境保存的本部会话已过期，**未用有效会话做真实教务成功路径比对**；
+  请求参数与 42 格网格结构沿用空教室已核对的实现（上游 `BenbuClassroomParser`），
+  `场地` 下拉是否能选单间未实测（本实现不依赖）。占用粒度是教务的两节连排块。
+
 ## 1.8.0 — 2026-12-01
 
 新增只读的选课建议（issue #22 第三块）。

@@ -848,6 +848,78 @@ window.__ModuleLoader__.load({
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------------------------------------------------------- 教室使用状况 */
+.hta-roomusage-form .hta-roomusage-rooms { flex: 2 1 220px; }
+.hta-roomusage-list { display: grid; gap: 10px; }
+.hta-roomusage-room {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+}
+.hta-roomusage-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.hta-roomusage-room-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.hta-roomusage-room-building {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+.hta-roomusage-slots { display: flex; flex-direction: column; }
+.hta-roomusage-slot {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  font-size: 12.5px;
+}
+.hta-roomusage-slot:first-child { border-top: 0; }
+.hta-roomusage-time {
+  flex: 0 0 176px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.hta-roomusage-badge {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+}
+.hta-roomusage-badge[data-status="occupied"] {
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+}
+.hta-roomusage-badge[data-status="free"] {
+  color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+}
+.hta-roomusage-badge[data-status="unknown"] {
+  color: var(--dsw-alias-state-warn-primary, #b8860b);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b8860b) 10%, transparent);
+}
+.hta-roomusage-detail {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.hta-roomusage-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
 /* 顶栏在窄屏换行：七个页签不能把页面撑出横向滚动条。 */
 @media (max-width: 720px) {
   .hta-topbar { flex-wrap: wrap; }
@@ -867,6 +939,8 @@ window.__ModuleLoader__.load({
   .hta-emptyrooms-actions { margin-left: 0; }
   .hta-emptyrooms-actions .hta-btn { flex: 1 1 auto; }
   .hta-emptyrooms-groups { grid-template-columns: minmax(0, 1fr); }
+  .hta-roomusage-form .hta-roomusage-rooms { flex: 1 1 auto; min-width: 0; }
+  .hta-roomusage-time { flex: 1 1 100%; }
 }
 
 /* ---------------------------------------------------------------- 弹层 */
@@ -1570,6 +1644,28 @@ window.__ModuleLoader__.load({
       'label.emptyRoomsUnsupportedCampus': '空闲教室目前只支持本部本科；当前选择的是{campus}，请换成本部本科。',
       'label.emptyRoomsPartial': '部分教学楼查询失败，结果可能不完整：',
       'label.emptyRoomsUnknownError': '查询失败，请稍后重试。',
+      /* 教室使用状况：按教室反查占用，和空教室共用同一套来源口径。 */
+      'label.moreRoomUsage': '教室使用状况',
+      'label.moreRoomUsageSub': '按教室反查某天的占用、课程与教师；只读。',
+      'label.roomUsagePageSub': '按教室反查教务的占用网格，能补本地课表的课程名 / 教师 / 周次；只读，不会改课表或触发导入。',
+      'label.roomUsageRooms': '教室',
+      'label.roomUsageRoomsPlaceholder': '正心603,致知21',
+      'label.roomUsageRoomsHint': '可写「正心603」「正心楼-正心603」「正心 603」；多间用逗号分隔。',
+      'label.roomUsageRoomsError': '至少填一间教室，例如「正心603」。',
+      'label.roomUsageRoomsTooMany': '一次最多查 {n} 间教室。',
+      'label.roomUsageBlockHint': '状态按教务的两节连排块（1-2 / 3-4 / …）给出；一个块内的两节不能拆开判断。',
+      'label.roomUsageCount': '{n} 间教室',
+      'label.roomUsageOccupied': '占用',
+      'label.roomUsageFree': '空闲',
+      'label.roomUsageUnknown': '未知',
+      'label.roomUsageUnknownDetail': '教务网格认不出，未当成空闲',
+      'label.roomUsageGridOnly': '教务占用；本地课表里没有对应课程',
+      'label.roomUsageWeeks': '{weeks}周',
+      'label.roomUsageNeedLogin': '先登录教务才能查教室使用状况',
+      'label.roomUsageNeedLoginHint': '登录一次即可复用会话；查询只读，不会改课表、考试或成绩。',
+      'label.roomUsageUnsupportedCampus': '教室使用状况目前只支持本部本科；当前选择的是{campus}，请换成本部本科。',
+      'label.roomUsagePartial': '部分教学楼查询失败，相关教室标为未知：',
+      'label.roomUsageBusyHint': '正在查教学楼的占用网格，请稍候…',
       'campus.benbu': '本部本科',
       'campus.benbu-grad': '本部研究生',
       'campus.shenzhen': '深圳',
@@ -1949,6 +2045,28 @@ window.__ModuleLoader__.load({
       'label.emptyRoomsUnsupportedCampus': 'Empty-room search only supports the main campus (undergraduate); “{campus}” is selected, please switch to it.',
       'label.emptyRoomsPartial': 'Some buildings failed; results may be incomplete:',
       'label.emptyRoomsUnknownError': 'Search failed; please try again later.',
+      /* Room usage: reverse lookup by room, sharing the same source semantics as empty rooms. */
+      'label.moreRoomUsage': 'Room usage',
+      'label.moreRoomUsageSub': 'Look up a room by day: occupancy, course and teacher; read-only.',
+      'label.roomUsagePageSub': 'Reverse the registrar occupancy grid by room and add course / teacher / weeks from your local timetable. Read-only; it does not change your timetable or import anything.',
+      'label.roomUsageRooms': 'Rooms',
+      'label.roomUsageRoomsPlaceholder': 'Zhengxin 603, Zhizhi 21',
+      'label.roomUsageRoomsHint': 'Accepts “Zhengxin 603”, “Zhengxin-603” or “Zhengxin 603”; separate rooms with commas.',
+      'label.roomUsageRoomsError': 'Enter at least one room, e.g. “Zhengxin 603”.',
+      'label.roomUsageRoomsTooMany': 'At most {n} rooms per request.',
+      'label.roomUsageBlockHint': 'Statuses follow the registrar two-section blocks (1-2 / 3-4 / …); the two sections in a block cannot be judged separately.',
+      'label.roomUsageCount': '{n} rooms',
+      'label.roomUsageOccupied': 'Occupied',
+      'label.roomUsageFree': 'Free',
+      'label.roomUsageUnknown': 'Unknown',
+      'label.roomUsageUnknownDetail': 'The registrar grid could not be recognised; not treated as free',
+      'label.roomUsageGridOnly': 'Occupied in the registrar; no matching course in your timetable',
+      'label.roomUsageWeeks': '{weeks}',
+      'label.roomUsageNeedLogin': 'Sign in to the registrar to look up room usage',
+      'label.roomUsageNeedLoginHint': 'Sign in once and this page reuses the session; the lookup is read-only and will not change your timetable, exams or scores.',
+      'label.roomUsageUnsupportedCampus': 'Room usage only supports the main campus (undergraduate); “{campus}” is selected, please switch to it.',
+      'label.roomUsagePartial': 'Some buildings failed; those rooms are marked unknown:',
+      'label.roomUsageBusyHint': 'Querying the building occupancy grid, please wait…',
       'campus.benbu': 'Main campus (undergraduate)',
       'campus.benbu-grad': 'Main campus (graduate)',
       'campus.shenzhen': 'Shenzhen',
@@ -2629,6 +2747,12 @@ window.__ModuleLoader__.load({
         descKey: 'label.moreEmptyRoomsSub',
         component: EmptyRoomsPage,
       },
+      {
+        id: 'room-usage',
+        titleKey: 'label.moreRoomUsage',
+        descKey: 'label.moreRoomUsageSub',
+        component: RoomUsagePage,
+      },
     ];
 
     function MorePage({ snapshot, view, onSelect, onBack, onLogin }) {
@@ -2995,6 +3119,291 @@ window.__ModuleLoader__.load({
                   type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: run,
                 }, T('label.emptyRoomsRetry'))))
             : (result !== null ? h(EmptyRoomsResult, { result, onLogin, onRetry: run }) : null)));
+    }
+
+    /* ---------------------------------------------------------- 教室使用状况 */
+
+    const ROOM_USAGE_MAX_ROOMS = 8;
+
+    /** 前端先挡一遍最常错的参数，错误就地显示，不发请求。 */
+    function roomUsageFormError({ date, beginSection, endSection, campus, rooms }) {
+      const text = String(date ?? '').trim();
+      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+      if (parsed === null || Number.isNaN(parsed.getTime())
+        || parsed.getUTCFullYear() !== Number(text.slice(0, 4))
+        || parsed.getUTCMonth() + 1 !== Number(text.slice(5, 7))
+        || parsed.getUTCDate() !== Number(text.slice(8, 10))) {
+        return T('label.emptyRoomsDateError');
+      }
+      const begin = Number(beginSection);
+      const end = Number(endSection);
+      if (!Number.isInteger(begin) || begin < 1 || begin > 12) return T('label.emptyRoomsSectionError');
+      if (!Number.isInteger(end) || end < 1 || end > 12) return T('label.emptyRoomsSectionError');
+      if (end < begin) return T('label.emptyRoomsRangeError');
+      if (String(campus ?? 'benbu') !== 'benbu') {
+        return T('label.roomUsageUnsupportedCampus').replace('{campus}', campusLabelOf(String(campus)));
+      }
+      const list = String(rooms ?? '').split(/[,，、;；\n\r]+/).map((item) => item.trim()).filter((item) => item !== '');
+      if (list.length === 0) return T('label.roomUsageRoomsError');
+      if (list.length > ROOM_USAGE_MAX_ROOMS) {
+        return T('label.roomUsageRoomsTooMany').replace('{n}', String(ROOM_USAGE_MAX_ROOMS));
+      }
+      return '';
+    }
+
+    function roomUsageStatusLabel(status) {
+      if (status === 'occupied') return T('label.roomUsageOccupied');
+      if (status === 'free') return T('label.roomUsageFree');
+      return T('label.roomUsageUnknown');
+    }
+
+    /**
+     * 教室使用状况结果区。
+     *
+     * 与空教室一样把「登录失效 / 网络失败 / 参数错 / 拿不到」和真实结果分开；
+     * 每个两节块都明确标 occupied / free / unknown，绝不把 unknown 画成空闲。
+     */
+    function RoomUsageResult({ result, onLogin, onRetry }) {
+      if (result === null || result === undefined || typeof result !== 'object') return null;
+
+      if (result.ok !== true) {
+        const reason = String(result.reason ?? '');
+        const failureMessage = String(result.message ?? '');
+        const needsLogin = ['no-cookie', 'session-expired', 'gateway-login', 'campus-mismatch'].includes(reason);
+        const isNetwork = reason === 'network-error' || reason === 'http-error';
+        const canRetry = isNetwork || ['parse-error', 'unknown-building', 'unknown-room', 'ambiguous-building'].includes(reason);
+        const title = needsLogin
+          ? T('label.roomUsageNeedLogin')
+          : (isNetwork
+            ? T('label.emptyRoomsNetwork')
+            : (reason === 'bad-request' ? T('label.emptyRoomsBadRequest') : T('label.emptyRoomsUnknownError')));
+        return h('div', {
+          className: 'hta-emptyrooms-status',
+          'data-tone': isNetwork || reason === 'bad-request' ? 'error' : 'warn',
+          'data-reason': reason,
+        },
+          h('div', { className: 'hta-emptyrooms-status-title' }, title),
+          failureMessage !== ''
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } }, failureMessage)
+            : null,
+          needsLogin
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } },
+              T('label.roomUsageNeedLoginHint'))
+            : null,
+          h('div', { className: 'hta-emptyrooms-status-actions' },
+            needsLogin
+              ? h('button', {
+                type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+                onClick: onLogin,
+              }, T('label.emptyRoomsLogin'))
+              : null,
+            canRetry
+              ? h('button', {
+                type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onRetry,
+              }, T('label.emptyRoomsRetry'))
+              : null));
+      }
+
+      const fromCache = emptyRoomsSourceOf(result) === 'cache';
+      const stamp = emptyRoomsStampOf(result);
+      const stale = fromCache && (result.stale === true || result.sessionExpired === true);
+      const fetchedDate = stamp.date || String(result.date ?? '');
+      const rooms = Array.isArray(result.rooms) ? result.rooms : [];
+      const count = Number.isFinite(result.count) ? result.count : rooms.length;
+      const warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : [];
+      const notice = fromCache ? String(result.notice ?? '') : '';
+      const sourceText = T(fromCache ? 'label.emptyRoomsCachedAt' : 'label.emptyRoomsLiveAt')
+        .replace('{time}', stamp.time === '' ? '—' : stamp.time);
+      const weekText = Number.isFinite(Number(result.week)) && Number(result.week) > 0
+        ? ` · ${T('label.week').replace('{week}', String(result.week))}`
+        : '';
+
+      return h('div', null,
+        stale
+          ? h('div', { className: 'hta-emptyrooms-banner' },
+            h('span', { className: 'hta-emptyrooms-banner-text' },
+              T('label.emptyRoomsExpired').replace('{date}', fetchedDate)),
+            h('button', {
+              type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: onLogin,
+            }, T('label.emptyRoomsRelogin')))
+          : null,
+        h('div', { className: 'hta-emptyrooms-meta' },
+          h('span', { className: 'hta-emptyrooms-meta-strong' },
+            `${String(result.date ?? '')}${weekText}`),
+          h('span', null, T('label.roomUsageCount').replace('{n}', String(count))),
+          h('span', null, sourceText)),
+        fromCache && stale && notice !== ''
+          ? h('div', { className: 'hta-emptyrooms-note' }, notice)
+          : null,
+        warnings.length > 0
+          ? h('div', { className: 'hta-emptyrooms-warning' },
+            T('label.roomUsagePartial'),
+            h('ul', { style: { margin: '4px 0 0', paddingLeft: 18 } },
+              warnings.map((text, index) => h('li', { key: index }, text))))
+          : null,
+        rooms.length === 0
+          ? h('div', { className: 'hta-emptyrooms-status' },
+            h('div', { className: 'hta-emptyrooms-status-title' }, T('label.emptyRoomsEmpty')))
+          : h('div', { className: 'hta-roomusage-list' },
+            rooms.map((room, index) => {
+              const slots = Array.isArray(room.slots) ? room.slots : [];
+              return h('div', {
+                key: `${room.name ?? room.room ?? index}`,
+                className: 'hta-roomusage-room',
+              },
+                h('div', { className: 'hta-roomusage-head' },
+                  h('span', { className: 'hta-roomusage-room-name' }, String(room.room ?? room.name ?? '')),
+                  room.building
+                    ? h('span', { className: 'hta-roomusage-room-building' }, String(room.building))
+                    : null),
+                slots.length === 0
+                  ? h('div', { className: 'hta-roomusage-note' }, T('label.roomUsageUnknownDetail'))
+                  : h('div', { className: 'hta-roomusage-slots' },
+                    slots.map((slot, slotIndex) => {
+                      const status = String(slot?.status ?? 'unknown');
+                      const detail = [];
+                      if (status === 'occupied') {
+                        if (slot.source === 'grid-only' || !String(slot.course ?? '').trim()) {
+                          detail.push(T('label.roomUsageGridOnly'));
+                        } else {
+                          detail.push(String(slot.course));
+                          if (String(slot.teacher ?? '').trim() !== '') detail.push(String(slot.teacher));
+                          if (Array.isArray(slot.weeks) && slot.weeks.length > 0) {
+                            detail.push(T('label.roomUsageWeeks').replace('{weeks}', compactWeeks(slot.weeks)));
+                          }
+                        }
+                      } else if (status === 'unknown') {
+                        detail.push(T('label.roomUsageUnknownDetail'));
+                      }
+                      return h('div', {
+                        key: `${slot?.section ?? slotIndex}-${slotIndex}`,
+                        className: 'hta-roomusage-slot',
+                        'data-status': status,
+                      },
+                        h('span', { className: 'hta-roomusage-time' },
+                          `第${slot?.section ?? slotIndex + 1}-${(slot?.section ?? slotIndex + 1) + 1}节 ${String(slot?.timeRange ?? '')}`),
+                        h('span', { className: 'hta-roomusage-badge', 'data-status': status },
+                          roomUsageStatusLabel(status)),
+                        detail.length > 0
+                          ? h('span', { className: 'hta-roomusage-detail' }, detail.join(' · '))
+                          : null);
+                    })),
+                String(room.reason ?? '') !== ''
+                  ? h('div', { className: 'hta-roomusage-note' }, String(room.message ?? room.reason))
+                  : null);
+            })));
+    }
+
+    /**
+     * 「更多功能 → 教室使用状况」页。
+     *
+     * 只读：只调 GET /api/hita/room-usage，不写 state.json、不写快照、不导入；
+     * 缓存由宿主维护，页面只负责展示 source / stale / dataFrom。
+     */
+    function RoomUsagePage({ snapshot, onLogin }) {
+      const today = String(snapshot?.today?.now ?? '');
+      const termCampus = String(snapshot?.state?.term?.campus ?? 'benbu');
+      const [date, setDate] = useState(today);
+      const [beginSection, setBeginSection] = useState(1);
+      const [endSection, setEndSection] = useState(12);
+      const [campus, setCampus] = useState(CAMPUS_KEYS.includes(termCampus) ? termCampus : 'benbu');
+      const [rooms, setRooms] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [result, setResult] = useState(null);
+      const [transportError, setTransportError] = useState('');
+      const [inlineError, setInlineError] = useState('');
+
+      const run = () => {
+        if (busy) return;
+        const problem = roomUsageFormError({ date, beginSection, endSection, campus, rooms });
+        if (problem !== '') {
+          setInlineError(problem);
+          return;
+        }
+        setInlineError('');
+        setTransportError('');
+        setResult(null);
+        setBusy(true);
+        const params = new URLSearchParams({
+          date: String(date).trim(),
+          rooms: String(rooms).split(/[,，、;；\n\r]+/).map((item) => item.trim()).filter((item) => item !== '').join(','),
+          begin: String(beginSection),
+          end: String(endSection),
+          campus,
+        });
+        api(`/room-usage?${params.toString()}`)
+          .then((payload) => { setResult(payload); })
+          .catch((failure) => {
+            setResult(null);
+            setTransportError(String(failure?.message ?? failure));
+          })
+          .finally(() => { setBusy(false); });
+      };
+
+      const sections = Array.from({ length: 12 }, (_, i) => i + 1);
+      const sectionField = (value, onChange, label) => h(Field, { label },
+        h('select', {
+          className: 'hta-select', value,
+          onChange: (event) => onChange(Number(event.target.value)),
+        }, sections.map((n) => h('option', { key: n, value: n }, String(n)))));
+
+      const unsupportedCampus = campus !== 'benbu';
+      const form = h('div', { className: 'hta-emptyrooms-form hta-roomusage-form' },
+        h(Field, { label: T('label.emptyRoomsDate') },
+          h('input', {
+            className: 'hta-input', type: 'date', value: date,
+            onChange: (event) => setDate(event.target.value),
+          })),
+        sectionField(beginSection, setBeginSection, T('label.emptyRoomsBegin')),
+        sectionField(endSection, setEndSection, T('label.emptyRoomsEnd')),
+        h(Field, { label: T('label.emptyRoomsCampus') },
+          h('select', {
+            className: 'hta-select', value: campus,
+            onChange: (event) => setCampus(event.target.value),
+          }, CAMPUS_KEYS.map((id) => h('option', { key: id, value: id }, campusLabelOf(id))))),
+        h('label', { className: 'hta-field hta-roomusage-rooms' },
+          h('span', { className: 'hta-field-label' }, T('label.roomUsageRooms')),
+          h('input', {
+            className: 'hta-input', value: rooms,
+            placeholder: T('label.roomUsageRoomsPlaceholder'),
+            onChange: (event) => setRooms(event.target.value),
+          })),
+        h('div', { className: 'hta-emptyrooms-actions' },
+          h('button', {
+            type: 'button', className: 'hta-btn', 'data-variant': 'primary', 'data-size': 'sm',
+            disabled: busy || unsupportedCampus, onClick: run,
+          }, busy ? T('label.emptyRoomsBusy') : T('label.emptyRoomsQuery'))));
+
+      return h('div', { className: 'hta-roomusage-page' },
+        h('div', { className: 'hta-more-head' },
+          h('span', { className: 'hta-more-title' }, T('label.moreRoomUsage')),
+          h('span', { className: 'hta-more-sub' }, T('label.roomUsagePageSub'))),
+        h(Card, null,
+          form,
+          h('div', { className: 'hta-emptyrooms-field-hint', style: { marginTop: 6 } },
+            T('label.roomUsageRoomsHint')),
+          h('div', { className: 'hta-emptyrooms-field-hint', style: { marginTop: 2 } },
+            T('label.roomUsageBlockHint')),
+          inlineError !== ''
+            ? h('div', { className: 'hta-emptyrooms-error' }, inlineError)
+            : null,
+          unsupportedCampus
+            ? h('div', { className: 'hta-emptyrooms-warning', style: { marginTop: 8, marginBottom: 0 } },
+              T('label.roomUsageUnsupportedCampus').replace('{campus}', campusLabelOf(campus)))
+            : null,
+          busy
+            ? h('div', { className: 'hta-emptyrooms-note', style: { marginTop: 10 } },
+              T('label.roomUsageBusyHint'))
+            : null,
+          transportError !== ''
+            ? h('div', { className: 'hta-emptyrooms-status', 'data-tone': 'error' },
+              h('div', { className: 'hta-emptyrooms-status-title' }, T('label.emptyRoomsNetwork')),
+              h('div', { className: 'hta-emptyrooms-note', style: { marginBottom: 0 } }, transportError),
+              h('div', { className: 'hta-emptyrooms-status-actions' },
+                h('button', {
+                  type: 'button', className: 'hta-btn', 'data-size': 'sm', onClick: run,
+                }, T('label.emptyRoomsRetry'))))
+            : (result !== null ? h(RoomUsageResult, { result, onLogin, onRetry: run }) : null)));
     }
 
     function TodayPage({ snapshot, onEdit, onPreviewReady, update, updateBusy, onCheckUpdate, onOpenUpdate, onOpenMore }) {
@@ -6286,6 +6695,8 @@ window.__ModuleLoader__.load({
         MorePage, EmptyRoomsPage, EmptyRoomsResult, TopBar,
         MORE_FEATURES, emptyRoomsFormError, groupEmptyRooms,
         emptyRoomsSourceOf, emptyRoomsStampOf,
+        /** 教室使用状况页：表单校验、三态结果与缓存横幅。 */
+        RoomUsagePage, RoomUsageResult, roomUsageFormError, ROOM_USAGE_MAX_ROOMS,
         /** 弹层也导出：自检要能断言「改名 / 删除」按钮真的画出来了。 */
         dialogs: { TimetableDialog, PreviewDialog },
         /** 更新横幅：自检要能断言「有更新才出现」「兼容性文案」与「没有安装按钮」。 */

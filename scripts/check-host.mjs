@@ -171,7 +171,7 @@ const defs = buildToolDefs(actions, () => actions.readState());
 const byName = Object.fromEntries(defs.map((definition) => [definition.name, definition]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  ['hita_advising', 'hita_courses', 'hita_curriculum', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_schedule', 'hita_update_check'],
+  ['hita_advising', 'hita_courses', 'hita_curriculum', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_room_usage', 'hita_schedule', 'hita_update_check'],
   '工具目录不对',
 );
 
@@ -338,6 +338,7 @@ ok('工具 hita_schedule', '第 1 周');
     }, {
       actions: {
         emptyRooms: async (args = {}) => ({ ok: true, args }),
+        roomUsage: async (args = {}) => ({ ok: true, args }),
       },
     });
     const forceReq = Readable.from([]);
@@ -349,7 +350,164 @@ ok('工具 hita_schedule', '第 1 周');
       end: (chunk) => { if (chunk !== undefined) forceBody += String(chunk); },
     });
     assert.equal(JSON.parse(forceBody).args.force, true, 'force=1 应映射成 force:true');
-    ok('GET /api/hita/empty-rooms?force=1', 'force 透传');
+    forceReq.url = '/api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1';
+    forceBody = '';
+    await forceHandler(forceReq, {
+      writeHead: () => { },
+      end: (chunk) => { if (chunk !== undefined) forceBody += String(chunk); },
+    });
+    const forceRoomArgs = JSON.parse(forceBody).args;
+    assert.equal(forceRoomArgs.force, true, 'room-usage 的 force=1 应映射成 force:true');
+    assert.equal(forceRoomArgs.rooms, '正心603', 'rooms 应原样透传');
+    assert.equal(forceRoomArgs.beginSection, '1');
+    assert.equal(forceRoomArgs.endSection, '12');
+    ok('GET /api/hita/empty-rooms?force=1 与 /room-usage?force=1', 'force 透传');
+
+    /* ------------------------------------------------ 教室使用状况（只读） */
+
+    {
+      const { validateRoomUsageQuery, roomUsageCacheKey } = await import('../lib/room-usage.js');
+      assert.equal(
+        byName.hita_room_usage.parameters.properties.force?.type,
+        'boolean',
+        'hita_room_usage 应暴露可选 force 参数',
+      );
+      assert.deepEqual(
+        byName.hita_room_usage.parameters.required,
+        ['rooms', 'date'],
+        'rooms 与 date 必填',
+      );
+      const roomUsageDesc = String(byName.hita_room_usage.description ?? '');
+      for (const needle of ['source', 'dataFrom.fetchedAt', 'grid-only', 'unknown', 'source 缺省视为 bug']) {
+        assert.ok(roomUsageDesc.includes(needle), `工具描述必须写明 ${needle}`);
+      }
+      ok('工具 hita_room_usage · 描述包含 source / 未知 / 课表补充语义');
+
+      const noSessionRoom = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '正心603' },
+        {},
+      );
+      assert.equal(noSessionRoom.data.ok, false, '没有会话时不能报成功');
+      assert.equal(noSessionRoom.data.reason, 'no-cookie', `应报 no-cookie，实际 ${noSessionRoom.data.reason}`);
+      assert.ok(noSessionRoom.text.includes('查不到教室使用状况'), '失败也要有可读文本');
+      assert.equal(noSessionRoom.data.rooms.length, 1);
+      assert.equal(noSessionRoom.data.rooms[0].slots.every((slot) => slot.status === 'unknown'), true,
+        '拿不到网格时逐块 unknown，不能冒充全天空闲');
+      ok('工具 hita_room_usage · 无会话', noSessionRoom.data.reason);
+
+      // 没有会话但共用缓存里有这组教室：先回应缓存并标明来源日期。
+      const currentTerm = (await store.read()).term;
+      const roomQuery = validateRoomUsageQuery({ date: '2026-10-12', rooms: '正心603' }, currentTerm);
+      assert.equal(roomQuery.ok, true, roomQuery.message);
+      const roomCachedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      await writeFile(cachePath, JSON.stringify({
+        version: 1,
+        savedAt: roomCachedAt,
+        entries: [{
+          key: roomUsageCacheKey(roomQuery.query),
+          termCode: currentTerm.code,
+          fetchedAt: roomCachedAt,
+          ttl: 60_000,
+          dataFrom: {
+            fetchedAt: roomCachedAt, queryDate: '2026-10-12', campus: 'benbu',
+            sessionSavedAt: '2026-10-12T04:50:00.000Z',
+          },
+          payload: {
+            ok: true,
+            date: '2026-10-12',
+            weekday: 1,
+            week: 7,
+            campus: 'benbu',
+            beginSection: 1,
+            endSection: 12,
+            timeRange: '08:00-22:15',
+            rooms: [{
+              name: '正心楼-正心603',
+              room: '正心603',
+              building: '正心楼',
+              slots: [
+                { section: 1, timeRange: '08:00-09:45', status: 'occupied', course: '等离子体物理', teacher: '王莹', weeks: [1, 2, 3, 4, 5, 6, 7], source: 'timetable' },
+                { section: 3, timeRange: '10:00-11:45', status: 'free' },
+                { section: 5, timeRange: '13:45-15:30', status: 'unknown' },
+              ],
+            }],
+            count: 1,
+            dataSource: 'jwts',
+            fetchedAt: roomCachedAt,
+            checkedAt: roomCachedAt,
+          },
+        }],
+      }, null, 2), 'utf8');
+      clearEmptyRoomsCache();
+      const cachedRoomTool = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '正心603' },
+        {},
+      );
+      assert.equal(cachedRoomTool.data.ok, true, cachedRoomTool.text);
+      assert.equal(cachedRoomTool.data.source, 'cache', '缓存回落必须标 source:cache');
+      assert.equal(cachedRoomTool.data.cached, true);
+      assert.equal(cachedRoomTool.data.stale, true);
+      assert.equal(cachedRoomTool.data.sessionExpired, false, '没有会话不是 session-expired');
+      assert.equal(cachedRoomTool.data.dataFrom.fetchedAt, roomCachedAt);
+      assert.match(String(cachedRoomTool.data.notice), /没有可用的教务会话/);
+      assert.ok(cachedRoomTool.text.includes('来源：缓存'), `工具文本应标缓存来源：${cachedRoomTool.text}`);
+      assert.ok(cachedRoomTool.text.includes('等离子体物理'), '工具文本应带本地课程名');
+      assert.ok(cachedRoomTool.text.includes('王莹'), '工具文本应带教师');
+      assert.ok(cachedRoomTool.text.includes('占用') && cachedRoomTool.text.includes('空闲') && cachedRoomTool.text.includes('未知'),
+        '工具文本应列出 occupied / free / unknown 三种状态');
+      ok('工具 hita_room_usage · 无会话但有缓存', 'source:cache · 课程信息 · 三态');
+
+      await rm(cachePath, { force: true });
+      clearEmptyRoomsCache();
+      const noCacheRoomTool = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '正心603' },
+        {},
+      );
+      assert.equal(noCacheRoomTool.data.reason, 'no-cookie', '没有缓存时仍应 no-cookie');
+      ok('工具 hita_room_usage · 缓存移除后回到 no-cookie');
+
+      const nonStandardRoom = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '游泳馆二楼泳道' },
+        {},
+      );
+      assert.equal(nonStandardRoom.data.reason, 'unknown-room');
+      assert.ok(nonStandardRoom.text.includes('楼名 + 房间号'), '非标准教室要给出写法提示');
+      const badRoomDate = await byName.hita_room_usage.execute({ date: '2026-02-30', rooms: '正心603' }, {});
+      assert.equal(badRoomDate.data.reason, 'bad-request');
+      const badRoomRange = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '正心603', beginSection: 6, endSection: 5 },
+        {},
+      );
+      assert.equal(badRoomRange.data.reason, 'bad-request');
+      const emptyRoomsArg = await byName.hita_room_usage.execute({ date: '2026-10-12', rooms: '' }, {});
+      assert.equal(emptyRoomsArg.data.reason, 'bad-request');
+      ok('工具 hita_room_usage · 非法参数 / 非标准教室', 'bad-request / unknown-room');
+
+      const unsupportedRoom = await byName.hita_room_usage.execute(
+        { date: '2026-10-12', rooms: '正心603', campus: 'shenzhen' },
+        {},
+      );
+      assert.equal(unsupportedRoom.data.reason, 'unsupported-campus');
+      assert.ok(unsupportedRoom.data.message.includes('只支持本部本科'));
+      ok('工具 hita_room_usage · 其它校区', unsupportedRoom.data.reason);
+
+      const roomStateBefore = await readFile(stateFile, 'utf8');
+      const roomRoute = await callRoute(
+        'GET',
+        '/api/hita/room-usage?date=2026-10-12&rooms=%E6%AD%A3%E5%BF%83603&campus=benbu',
+      );
+      assert.equal(roomRoute.status, 200, '会话问题不是参数错，回 200');
+      assert.equal(roomRoute.json.ok, false);
+      assert.equal(roomRoute.json.reason, 'no-cookie');
+      assert.equal(roomRoute.json.rooms.length, 1);
+      const roomStateAfter = await readFile(stateFile, 'utf8');
+      assert.equal(roomStateAfter, roomStateBefore, '只读查询不能改 state.json');
+      const roomRouteBad = await callRoute('GET', '/api/hita/room-usage?date=2026-02-30&rooms=正心603');
+      assert.equal(roomRouteBad.status, 400, '非法参数应回 400');
+      const roomRoutePost = await callRoute('POST', '/api/hita/room-usage?date=2026-10-12&rooms=正心603');
+      assert.equal(roomRoutePost.status, 404, '没有 POST 变体');
+      ok('GET /api/hita/room-usage · 只读 / 非法参数 400 / 仅 GET');
+    }
 
     // 培养方案：GET 只读返回「还没读取」；POST refresh 没有会话时报 no-cookie，不能改状态。
     const curriculumRoute = await callRoute('GET', '/api/hita/curriculum');
