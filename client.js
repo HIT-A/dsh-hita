@@ -4058,15 +4058,15 @@ window.__ModuleLoader__.load({
 
       const categoryRows = (curriculum.categories ?? []).map((category) => {
         const required = typeof category.required === 'number' ? category.required : null;
-        const completed = typeof category.completed === 'number' ? category.completed : 0;
+        const completed = typeof category.completed === 'number' ? category.completed : null;
         const remaining = typeof category.remaining === 'number'
           ? category.remaining
-          : (required !== null ? Math.max(0, required - completed) : null);
-        const value = required !== null && required > 0 ? Math.round((completed / required) * 100) : 0;
+          : (required !== null && completed !== null ? Math.max(0, required - completed) : null);
+        const value = required !== null && required > 0 && completed !== null ? Math.round((completed / required) * 100) : 0;
         return h('div', { key: category.id || category.name, style: { padding: '6px 0', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline' } },
             h('span', { style: { flex: '1 1 auto', fontSize: 12.5 } }, category.name),
-            h('span', { className: 'hta-mono hta-muted' }, `${completed} / ${numText(required)}`),
+            h('span', { className: 'hta-mono hta-muted' }, `${numText(completed)} / ${numText(required)}`),
             category.passed === true
               ? h(Chip, { tone: 'ok' }, T('label.curriculumPassed'))
               : (remaining !== null
@@ -4077,8 +4077,8 @@ window.__ModuleLoader__.load({
 
       const groupRows = (curriculum.groups ?? []).map((group) => {
         const required = typeof group.required === 'number' ? group.required : null;
-        const completed = typeof group.completed === 'number' ? group.completed : 0;
-        const remaining = required !== null ? Math.max(0, required - completed) : null;
+        const completed = typeof group.completed === 'number' ? group.completed : null;
+        const remaining = required !== null && completed !== null ? Math.max(0, required - completed) : null;
         const unfinished = group.passed !== true;
         return h('div', {
           key: group.id,
@@ -4094,9 +4094,9 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'baseline' } },
             h('span', { style: { flex: '1 1 auto', fontSize: 12.5 } }, group.name),
             h('span', { className: 'hta-mono hta-muted' },
-              `${completed} / ${numText(required)} ${T('label.curriculumCredits')}`
+              `${numText(completed)} / ${numText(required)} ${T('label.curriculumCredits')}`
               + (typeof group.requiredCourses === 'number'
-                ? ` · ${T('label.curriculumCourses').replace('{a}', String(group.completedCourses ?? 0)).replace('{b}', String(group.requiredCourses))}`
+                ? ` · ${T('label.curriculumCourses').replace('{a}', numText(group.completedCourses)).replace('{b}', String(group.requiredCourses))}`
                 : '')),
             group.passed === true
               ? h(Chip, { tone: 'ok' }, T('label.curriculumPassed'))
@@ -4138,7 +4138,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'hta-exam-info', style: { marginTop: 8 } }, curriculum.notices.map((notice) => `注意：${notice}`).join(' '))
           : null,
         h('div', { className: 'hta-exam-info', style: { marginTop: 6 } },
-          `${T('label.curriculumSource')} ${fetchedStamp} · 教务培养方案查询（只读）`));
+          `${T('label.curriculumSource')} ${fetchedStamp} · ${curriculum.sourceLabel || '教务培养方案查询'}（只读）`));
     }
 
     function ExamsPage({ snapshot, onEdit }) {

@@ -171,7 +171,7 @@ const defs = buildToolDefs(actions, () => actions.readState());
 const byName = Object.fromEntries(defs.map((definition) => [definition.name, definition]));
 assert.deepEqual(
   Object.keys(byName).sort(),
-  ['hita_advising', 'hita_courses', 'hita_curriculum', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_room_usage', 'hita_schedule', 'hita_update_check'],
+  ['hita_advising', 'hita_courses', 'hita_credit_requirements', 'hita_curriculum', 'hita_empty_rooms', 'hita_exams', 'hita_goals', 'hita_news', 'hita_overview', 'hita_plans', 'hita_progress', 'hita_room_usage', 'hita_schedule', 'hita_selection', 'hita_update_check'],
   '工具目录不对',
 );
 
@@ -523,6 +523,26 @@ ok('工具 hita_schedule', '第 1 周');
     assert.equal(curriculumTool.data.reason, 'empty');
     assert.ok(curriculumTool.text.includes('还没有'), '没数据时工具应说还没读取');
     ok('培养方案路由 / 工具', 'GET empty · POST no-cookie · 状态未变');
+
+    // 本部三个只读接口：没有会话时回 no-cookie，不写 state；只有 GET 变体。
+    for (const target of ['/api/hita/progress', '/api/hita/credit-requirements', '/api/hita/selection']) {
+      const route = await callRoute('GET', target);
+      assert.equal(route.status, 200, `${target} 应回 200`);
+      assert.equal(route.json.ok, false, `${target} 没有会话时不应成功`);
+      assert.equal(route.json.reason, 'no-cookie', `${target} 应回 no-cookie`);
+      const post = await callRoute('POST', target);
+      assert.equal(post.status, 404, `${target} 不应有 POST 变体`);
+    }
+    const afterBenbuRoutes = await readFile(stateFile, 'utf8');
+    assert.equal(afterBenbuRoutes, before, '本部只读接口不能改 state.json');
+    const progressTool = await byName.hita_progress.execute({}, {});
+    assert.equal(progressTool.data.reason, 'no-cookie');
+    assert.ok(progressTool.text.includes('no-cookie') && progressTool.text.includes('只读'), '进度工具应说清失败原因与只读');
+    const creditTool = await byName.hita_credit_requirements.execute({}, {});
+    assert.equal(creditTool.data.reason, 'no-cookie');
+    const selectionTool = await byName.hita_selection.execute({}, {});
+    assert.equal(selectionTool.data.reason, 'no-cookie');
+    ok('本部三个只读接口路由 / 工具', 'GET no-cookie · 仅 GET · 状态未变');
   } finally {
     if (savedHome !== undefined) { process.env.HOME = savedHome; process.env.USERPROFILE = savedHome; }
   }
