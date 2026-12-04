@@ -3,6 +3,36 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.10.0 — 2026-12-04
+
+本部三个只读接口（学习进度 / 毕业学分要求 / 学生选课）与按校区隔离的课程进度、选课建议。
+
+- `lib/html-table.js`：旧版教务 HTML 表格 / 表单解析。按表头文字认列、展开 rowspan、
+  按页面自己的 `<form action/method>` 提交；不做固定列下标假设。
+- `lib/benbu-eas.js`：本部教务只读客户端。
+  - 学习进度 `GET /jdcx/queryXsjdcx`：必修汇总、学分类别要求、模块完成情况，带 `fetchedAt`。
+  - 毕业学分要求 `POST /pyfa/queryPyfx`：专业方向、模块要求（代码 / 名称 / 要求门数 /
+    要求学分 / 是否必修 / 课程类别）、课程类别学分；参数 `bbh` / `yxdm` / `zydm` 缺失时
+    返回 `need-parameters` + 页面可选值，不猜院系专业。
+  - 学生选课：`/kbcx/queryXsxkXq` 取整学期已选，`/xsxk/queryYxkc` 补上课时间，
+    `/xsxk/queryXsxk` 页面表单 → `/xsxk/queryXsxkList` 取一个类别的备选课程；时间解析支持
+    「[1-17周]星期二第5,6节◇致知21」这类格式，0 学分课程与多教学班保留。
+- 新只读接口（不写 `state.json` 业务字段、不写快照、不触发导入、不提交选课）：
+  `GET /api/hita/progress`、`GET /api/hita/credit-requirements`、`GET /api/hita/selection`。
+- 新工具：`hita_progress`、`hita_credit_requirements`、`hita_selection`；
+  `hita_curriculum` / `hita_advising` 按 `campuses.js` 的能力开关分派：本部走新 HTML 链路，
+  深圳保留原有 `curriculum.js` / `selection.js` JSON 链路，研究生 / 威海明确
+  `unsupported-campus`。
+- 「学分进度」卡片：本部刷新改为学习进度 + 毕业学分要求组装；模块完成情况未知时
+  保留 `null`（页面显示「—」），底部标出数据来源与抓取时间。
+- 新增 `HITA_BENBU_BASE` 覆盖点（离线自检 / 自建反代），与深圳、威海的覆盖约定一致。
+- 自检 `scripts/check-benbu.mjs`（109 项）：表格 / 表单解析、时间与余量、三接口假教务端到端、
+  `need-parameters`、失败分级、actions 层三个接口不写 state、培养方案组装、选课建议、只读边界。
+
+**已知限制**：本环境没有可用本部教务会话，未在真实教务上跑通；fixture 是按 issue #28
+记录的 2026-12-02 表头与样例行构造的，不是原始抓包。`/pyfa/queryPyfx` 的参数联动与
+`/xsxk/queryXsxkList` 的完整表单参数仍待维护者用真实会话回填。
+
 ## 1.9.0 — 2026-12-03
 
 新增只读的「教室使用状况」查询：按教室反查某一天的占用（issue #29）。
