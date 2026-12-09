@@ -216,13 +216,13 @@ ok('工具 hita_schedule', '第 1 周');
     ok('工具 hita_empty_rooms · 无会话', noSession.data.reason);
 
     // 没有会话但落盘缓存里有该参数：应先回应缓存并标明来源日期，而不是 no-cookie。
-    const { clearEmptyRoomsCache } = await import('../lib/empty-rooms.js');
+    const { clearEmptyRoomsCache, CACHE_FILE_VERSION } = await import('../lib/empty-rooms.js');
     const cachePath = join(sandbox, 'hita', 'empty-rooms-cache.json');
     const cachedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const cachedStamp = `${cachedAt.slice(0, 10)} ${cachedAt.slice(11, 16)}`;
     const currentTermCode = String((await store.read()).term.code);
     await writeFile(cachePath, JSON.stringify({
-      version: 1,
+      version: CACHE_FILE_VERSION,
       savedAt: cachedAt,
       entries: [{
         key: [currentTermCode, '2026-12-01', '5', '6', 'benbu', '正心楼'].join('\u0000'),
@@ -374,8 +374,18 @@ ok('工具 hita_schedule', '第 1 周');
       );
       assert.deepEqual(
         byName.hita_room_usage.parameters.required,
-        ['rooms', 'date'],
-        'rooms 与 date 必填',
+        ['date'],
+        '统一入口只强制 date；带 rooms 走按教室反查，不带 rooms 走空闲教室',
+      );
+      assert.equal(
+        byName.hita_room_usage.parameters.properties.rooms?.type,
+        'string',
+        'hita_room_usage 仍应暴露可选 rooms 参数',
+      );
+      assert.equal(
+        byName.hita_room_usage.parameters.properties.building?.type,
+        'string',
+        '统一入口应暴露可选 building 参数（空闲教室模式用）',
       );
       const roomUsageDesc = String(byName.hita_room_usage.description ?? '');
       for (const needle of ['source', 'dataFrom.fetchedAt', 'grid-only', 'unknown', 'source 缺省视为 bug']) {
@@ -389,7 +399,7 @@ ok('工具 hita_schedule', '第 1 周');
       );
       assert.equal(noSessionRoom.data.ok, false, '没有会话时不能报成功');
       assert.equal(noSessionRoom.data.reason, 'no-cookie', `应报 no-cookie，实际 ${noSessionRoom.data.reason}`);
-      assert.ok(noSessionRoom.text.includes('查不到教室使用状况'), '失败也要有可读文本');
+      assert.ok(noSessionRoom.text.includes('查不到教室使用情况'), '失败也要有可读文本');
       assert.equal(noSessionRoom.data.rooms.length, 1);
       assert.equal(noSessionRoom.data.rooms[0].slots.every((slot) => slot.status === 'unknown'), true,
         '拿不到网格时逐块 unknown，不能冒充全天空闲');
@@ -401,7 +411,7 @@ ok('工具 hita_schedule', '第 1 周');
       assert.equal(roomQuery.ok, true, roomQuery.message);
       const roomCachedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
       await writeFile(cachePath, JSON.stringify({
-        version: 1,
+        version: CACHE_FILE_VERSION,
         savedAt: roomCachedAt,
         entries: [{
           key: roomUsageCacheKey(roomQuery.query),

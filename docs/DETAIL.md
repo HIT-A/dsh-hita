@@ -31,8 +31,8 @@
 
 - `hita_overview` — 今天/本周的课、今日计划完成度、目标进度、两周内的考试、成绩概况
 - `hita_schedule` — 某一天或某一周的课表（含当天考试）
-- `hita_empty_rooms` — 某天某几节的空闲教室（**只读**，需要教务会话，目前只支持本部本科）
-- `hita_room_usage` — 按教室反查某天各节占用（**只读**；占用 / 空闲 / 未知三态，能补课程 / 教师 / 周次）
+- `hita_empty_rooms` — 某天某几节的空闲教室（**只读**，需要教务会话，目前只支持本部本科；是 `hita_room_usage` 的兼容别名）
+- `hita_room_usage` — 教室使用情况统一入口（**只读**）：带 `rooms` 时按教室反查某天各节占用（占用 / 空闲 / 未知三态，能补课程 / 教师 / 周次），不带 `rooms` 时按 `beginSection` / `endSection` 查空闲教室
 - `hita_exams` — 考试与成绩的读写（新增考试会自动算它占第几节）
 - `hita_plans` — 计划读写（list / add / update / toggle / delete）
 - `hita_goals` — 目标读写，支持关键结果
@@ -620,11 +620,29 @@ xlsx 都能读；认不出结构时明确提示下载模板，不返回空课表
 | 请求 | 用途 | 参数 |
 |---|---|---|
 | `POST /kjscx/queryJxlListBySjid?sf_request_type=ajax` | 教学楼列表 | `id=1` / `id=2`（两个校区片区）；JSON 数组，`DM` 代码 / `MC` 名称 |
-| `POST /kjscx/queryKjs` | 某学期某周的空教室表 | `pageXnxq` 学期、`pageZc1` / `pageZc2` 起止周、`pageXiaoqu` 留空、`pageLhdm` 教学楼代码、`pageCddm` 留空 |
+| `POST /kjscx/queryKjs` | 某学期某周的空教室表 | `pageXnxq` 学期、`pageZc1` / `pageZc2` 起止周、`pageXiaoqu` 留空、`pageLhdm` 教学楼代码、`pageCddm` 留空、`pageNo` 第几页、`pageSize` 每页行数、`pageCount` 总页数 |
 
 路径与参数照 HIT-A/HITA_Android 的 `BenbuEASWebSource` / `BenbuClassroomParser`
 和 HIT-A/HITA_NEXT 的 `EmptyClassroomService`，不是文档里的猜测。请求复用
 `lib/http.js` 的 Jar + request 与 `session.json` 里的会话，不另起登录。
+
+**教室表是分页的，必须翻完**
+
+`queryKjs` 默认 **20 行/页**，一栋楼远不止 20 间教室（实测正心楼 158 间 = 8 页）。
+只取第一页会把后面几页的教室整片漏掉，「按教室反查」还会把这间教室错报成
+「教务表里没有这间教室」。因此：
+
+- 每次请求都带 `pageNo` / `pageSize` / `pageCount` 三个隐藏域。**`pageCount` 必填**：
+  缺它或传 `0`，服务端会回一张 0 行的空表；`pageSize` 服务端会照办（200 / 500 / 1000
+  实测都能一次拿完一栋楼），插件默认先请求 `ROOM_PAGE_SIZE = 200`。
+- 第一页响应里若 `pageCount > 1`，就按服务端返回的 `pageSize` 把第 2…`pageCount` 页
+  逐页翻完，按教室名去重合并；页数超过 `MAX_ROOM_PAGES`（60）直接判不完整，防止死循环。
+- 每页最多重试 `ROOM_PAGE_ATTEMPTS`（2）次。**任何一页失败、或某页返回 0 行、或
+  与响应里 `pageCddm` 下拉的教室名清单对不上，整栋楼判 `incomplete` 并放弃本次查询**：
+  结果里带 `failedBuildings`（含 `page`）与 `warnings` 点名是哪一页，**不写缓存**。
+  绝不允许把「只读到第一页」静默当成完整答案。
+- 缓存文件版本 `CACHE_FILE_VERSION` 因此从 1 提到 2：旧文件里的条目可能是被截断的
+  「假完整」结果，版本对不上就整份作废。
 
 **日期与节次怎么换算**
 
@@ -659,7 +677,7 @@ GET /api/hita/empty-rooms?date=2026-12-01&begin=5&end=6&campus=benbu&force=1
 
 ```jsonc
 {
-  "ok": true, "date": "2026-12-01", "beginSection": 5, "endSection": 6,
+  "ok": true, "mode": "free-rooms", "date": "2026-12-01", "beginSection": 5, "endSection": 6,
   "timeRange": "13:45-15:30",
   "rooms": [{ "name": "正心楼-正心11", "building": "正心楼", "room": "正心11", "capacity": null }],
   "count": 1, "dataSource": "jwts",
@@ -763,10 +781,18 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 会话按「3 个时段 × 2 个教学楼」核对。真实会话失效时返回 `session-expired`、不会退化成
 空数组，这一点已用真实端点验证。
 
-### 教室使用状况（只读）
+### 教室使用情况（只读，统一入口）
 
-空闲教室的反向查询：给定教室与日期，返回该教室当天逐块的占用、课程与教师。
-页面入口在「更多功能 → 教室使用状况」，与 `hita_empty_rooms` 并列但互不影响。
+`hita_room_usage` 与 `GET /api/hita/room-usage` 是**统一入口**，两种模式共用同一份
+分页抓取与同一套缓存：
+
+- 带 `rooms` → `mode:"room-usage"`：按教室反查某天逐块的占用、课程与教师；
+- 不带 `rooms` → `mode:"free-rooms"`：按 `beginSection` / `endSection` 查该时段空闲教室，
+  返回结构与 `hita_empty_rooms` 完全一致。
+
+`hita_empty_rooms` 与 `GET /api/hita/empty-rooms` 保留为**兼容别名**，委托给同一份实现
+（`actions.roomUsage` / `actions.freeRooms`），返回里多一个 `mode` 字段，行为不变。
+页面入口仍在「更多功能 → 空教室查询 / 教室使用状况」，两张卡并列但互不影响。
 
 **为什么能复用网格**
 
@@ -796,13 +822,17 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 
 - `date` 必填；`beginSection` / `endSection` 默认 1 / 12，取 1-12 且 end ≥ begin；
 - `campus` 默认当前学期校区，只支持 `benbu`；
-- `rooms` 必填，字符串（逗号 / 顿号 / 分号分隔）或数组；一次最多 8 间；
+- `rooms` 可选（统一入口）：字符串（逗号 / 顿号 / 分号分隔）或数组，一次最多 8 间；
+  不传或传空串就走空闲教室模式，此时 `beginSection` / `endSection` 必填、可选 `building`；
 - 教室名先去掉空格与各种横线，再拆「楼名提示 + 房间号」：
   `正心603` → `正心` + `正心603`；`正心楼-正心603` → `正心楼` + `正心603`；
   `二区主楼101` → `二区主楼` + `二区主楼101`。
 - 楼名先精确匹配楼名/代码，再按「去掉楼 / 教学楼后缀」做前缀匹配（`正心` → `正心楼`）；
   多个候选返回 `ambiguous-building`，没有候选返回 `unknown-building` 并带回真实楼名列表。
 - 没有房间号（`游泳馆二楼泳道`）在参数校验阶段就返回 `unknown-room`，不会先打教务。
+- 网格里找不到这间教室时才报 `unknown-room`，并且文案会写明**这栋楼的 N 页教室表已经
+  全部读完，不是分页没取到**；分页没取到走的是 `incomplete` / `http-error` 并带 `page`，
+  两者不会混为一谈。
 - 教室行匹配会把网格行名、课程教室名都归一成「只留房间号」再比较：
   `正心603` / `正心楼-正心603` / `一校区-正心楼-正心603` 都落到 `603`。
 
@@ -823,14 +853,16 @@ HTTP 参数非法回 400 + `bad-request`；会话/上游问题回 200 + `ok:fals
 ```
 GET /api/hita/room-usage?date=2026-10-12&rooms=正心603,致知21&campus=benbu
 GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
+GET /api/hita/room-usage?date=2026-12-09&begin=1&end=2&building=正心楼&force=1
 ```
 
-工具 `hita_room_usage` 参数：`rooms` / `date` 必填，`beginSection` / `endSection` /
-`campus` / `force` 可选。返回按教室分组：
+工具 `hita_room_usage` 参数：`date` 必填；`rooms` / `beginSection` / `endSection` /
+`building` / `campus` / `force` 可选。返回按教室分组：
 
 ```jsonc
 {
-  "ok": true, "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
+  "ok": true, "mode": "room-usage",
+  "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
   "beginSection": 1, "endSection": 12, "timeRange": "08:00-22:15",
   "rooms": [{
     "name": "正心楼-正心603", "room": "正心603", "building": "正心楼",
@@ -853,6 +885,8 @@ GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
 
 `status` 只有 `occupied` / `free` / `unknown`；`source`（顶层）仍只会是 `live` / `cache`，
 缓存命中时的 `stale` / `sessionExpired` / `dataFrom` / `notice` 与空教室完全同义。
+`mode` 标明走的是哪种模式（`room-usage` / `free-rooms`）；`free-rooms` 的返回结构与
+`hita_empty_rooms` 完全一致，只是多了 `mode`。
 部分教学楼失败时：成功的楼照常返回，失败楼的教室逐块 `unknown` 并带 `reason` /
 `message`，整体 `ok:true` + `partial:true` + `warnings`，结果**不写缓存**；全部楼失败才
 整体 `ok:false`。
@@ -881,6 +915,11 @@ GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
 
 - 当前环境的本部会话已过期（真实教务返回 401 / `页面过期`），**没有用有效会话做线上成功比对**；
   成功路径用本地假教务覆盖，真实端点只验证了「会话失效不退化」。
+- 分页本身用**一次新鲜会话**在真实教务上单独核对过（`pageNo` / `pageSize` / `pageCount`
+  组合能取到第 2 页、缺 `pageCount` 回 0 行、`pageSize` 被服务端照办），8 栋楼的
+  `pageCddm` 下拉教室名清单与网格行名集合完全一致（missing = extra = 0），因此用它做
+  完整性交叉校验不会误报；但**修好之后的整条链路**（工具 / HTTP / 页面）没有在有效会话下
+  端到端跑过。
 - 沿用空教室已核对的请求参数与上游 `BenbuClassroomParser` 的 42 格结构；`场地` 下拉是否
   真能选单间**未实测**，本实现不依赖它。
 - 网格按两节块给状态，无法回答「同一块里第 1 节有课、第 2 节没课」这种更细的差异。

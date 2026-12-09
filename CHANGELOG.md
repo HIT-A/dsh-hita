@@ -3,6 +3,32 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.10.1 — 2026-12-09
+
+修复空教室 / 教室使用状况只读了第一页教室表、把大教学楼整片漏掉的问题，并把两个查询合并成统一入口。
+
+- **fix**：`fetchBuildingRooms` 现在读 `pageCount` 并把整栋楼的教室表翻完，按教室名去重合并
+  （原来只取第一页，默认 20 行/页；正心楼 158 间会漏掉后面 7 页，`hita_room_usage` 还会把
+  第 2 页的教室错报成「教务表里没有这间教室」）。请求带 `pageNo` / `pageSize` / `pageCount`
+  —— 缺 `pageCount` 时服务端会回 0 行空表；首页用 `ROOM_PAGE_SIZE = 200`。
+- 任何一页失败、某页返回 0 行、或与响应里 `pageCddm` 下拉的教室名清单对不上，整栋楼判
+  `incomplete` 并放弃本次查询：结果带 `failedBuildings`（含 `page`）与 `warnings` 点名页码，
+  **不写缓存**，不会把「只读到第一页」当成完整答案。每页最多重试 `ROOM_PAGE_ATTEMPTS = 2` 次，
+  页数上限 `MAX_ROOM_PAGES = 60`。
+- `CACHE_FILE_VERSION` 1 → 2：旧缓存里的条目可能是被截断的「假完整」结果，版本对不上整份作废。
+- `hita_room_usage` 的 `unknown-room` 文案改为区分「这栋楼的 N 页教室表已全部读完，确实没有这间」
+  与「分页没取到」（后者是 `incomplete` / `http-error` 并带 `page`）。
+- `hita_room_usage` 与 `GET /api/hita/room-usage` 成为**统一入口**：带 `rooms` 走 `mode:"room-usage"`，
+  不带 `rooms` 走 `mode:"free-rooms"`（同 `hita_empty_rooms` 的参数与返回）；`hita_empty_rooms` 与
+  `GET /api/hita/empty-rooms` 保留为兼容别名，委托同一份实现。路由新增 `building` 透传。
+- 自检：`check-empty-rooms`（31 项）与 `check-room-usage`（16 项）的假教务按 `pageNo` / `pageSize`
+  真的分页，新增「>20 间翻满 2 页 / 第 2 页 500 不静默截断 / 旧缓存版本作废 / 第 2 页教室查得到」
+  等用例；`check-host`（145 项）同步更新必填参数与缓存版本。
+
+**已知限制**：分页行为本身用一次新鲜会话在真实教务上单独核对过（`pageCount` 必填、`pageSize`
+被服务端照办、8 栋楼的 `pageCddm` 下拉与网格行名集合完全一致），但修好之后的整条链路
+（工具 / HTTP / 页面）没有在有效会话下端到端跑过。
+
 ## 1.10.0 — 2026-12-04
 
 本部三个只读接口（学习进度 / 毕业学分要求 / 学生选课）与按校区隔离的课程进度、选课建议。

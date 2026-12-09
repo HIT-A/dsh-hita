@@ -16,7 +16,7 @@
 
 | 项 | 值 |
 |---|---|
-| 插件版本 | **1.10.0** — 新增教室使用状况查询，以及本部三个只读接口与基于本部数据的选课建议（2026-12-04） |
+| 插件版本 | **1.10.1** — 修复空教室只读第一页（正心楼 158 间会漏 7 页），并把空教室与教室使用状况合并为统一入口（2026-12-09） |
 | 适配 DSH | **`0.2.1-rc.1` – `0.2.2-rc.5`**（该区间 10 个 rc 版本逐版本实测） |
 | 版本约束 | `package.json` → `engines.dsh = "^0.2.1-rc.1"`；客户端版本不满足时 `plugin_manager` 会直接拦下安装与激活 |
 | 实测环境 | DSH Desktop `2.0.24-next`（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）+ Windows 11；另在 `0.2.1-rc.1` – `0.2.2-rc.5` 的 10 个 rc 版本上用独立 profile 与浏览器逐版本验收 |
@@ -188,29 +188,40 @@ Google Calendar / Outlook / 手机日历都能读的日历文件。连续周次�
 - **只读边界**：只读查询，不写 `state.json`、不写快照、不改课表/考试/成绩、不触发导入；
   缓存仍由宿主维护（与空教室共用的 `empty-rooms-cache.json`）。
 
-## 教室使用状况（只读）
+## 教室使用情况（只读，统一入口）
 
-空教室查询的反向：给定教室与日期，回答「这间教室这一天什么时候被占、被什么课占」。
-数据源与空教室完全相同（`/kjscx/queryKjs` 的整周占用网格），只是在插件侧反过来切行：
-先按教室名定位教学楼，拿该楼整周网格，再切出目标教室那一行。**同楼多间教室只发一次请求**。
+`hita_room_usage` 与 `GET /api/hita/room-usage` 是**统一入口**，两种模式：
+
+- 带 `rooms` → `mode:"room-usage"`：空教室查询的反向，给定教室与日期，回答「这间教室这一天
+  什么时候被占、被什么课占」；
+- 不带 `rooms` → `mode:"free-rooms"`：按 `beginSection` / `endSection`（可选 `building`）查该时段
+  的空闲教室，参数与返回和 `hita_empty_rooms` 完全一致。
+
+`hita_empty_rooms` 与 `GET /api/hita/empty-rooms` 保留为**兼容别名**，委托同一份实现，返回里
+多一个 `mode` 字段。数据源两者完全相同（`/kjscx/queryKjs` 的整周占用网格）：空闲教室是
+「按星期 + 节次从网格里筛空格」，按教室反查是「按教室名定位教学楼，拿该楼整周网格后切出目标
+教室那一行」。**同楼多间教室只发一次请求**；教室表默认 20 行/页，插件会按 `pageCount` 翻完
+所有页并按教室名去重合并（见下文「空闲教室」）。
 
 **HTTP**（只注册 GET）：
 
 ```
 GET /api/hita/room-usage?date=2026-10-12&rooms=正心603,致知21&campus=benbu
 GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
+GET /api/hita/room-usage?date=2026-12-09&begin=1&end=2&building=正心楼&force=1
 ```
 
-**agent 工具** `hita_room_usage`：`rooms`（必填，一个或多个教室，逗号分隔）、`date`
-（必填，yyyy-mm-dd）、`beginSection` / `endSection`（可选，默认 1 / 12）、`campus`
-（可选，默认当前学期校区）、`force`（可选，默认 false）。工具描述写明只读、三态语义与
-缓存来源。
+**agent 工具** `hita_room_usage`：`date`（必填，yyyy-mm-dd）、`rooms`（可选，一个或多个教室，
+逗号分隔；不传就走空闲教室模式）、`beginSection` / `endSection`（可选，默认 1 / 12）、
+`building`（可选，空闲教室模式用）、`campus`（可选，默认当前学期校区）、`force`（可选，默认
+false）。工具描述写明只读、三态语义与缓存来源。
 
 **返回**（工具与 HTTP 同一结构，节选）：
 
 ```jsonc
 {
-  "ok": true, "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
+  "ok": true, "mode": "room-usage",
+  "date": "2026-10-12", "weekday": 1, "week": 7, "campus": "benbu",
   "beginSection": 1, "endSection": 12, "timeRange": "08:00-22:15",
   "rooms": [{
     "name": "正心楼-正心603", "room": "正心603", "building": "正心楼",
@@ -243,6 +254,8 @@ GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
 - 教室名容错：`正心603` / `正心楼-正心603` / `正心 603` 解析到同一间；`游泳馆二楼泳道`
   这类不在空教室体系内的写法返回 `unknown-room`（HTTP 200 + 可读 `message`），`L712`
   找不到对应教学楼时返回 `unknown-building` 并带回可选楼名。
+- `unknown-room` 的文案会写明**这栋楼的 N 页教室表已经全部读完**，不是分页没取到；
+  分页没取到走的是 `incomplete` / `http-error` 并带 `page`，两者不会混为一谈。
 - 缓存与空教室**共用同一份** `empty-rooms-cache.json` 与同一套 `source` / `stale` /
   `sessionExpired` / `dataFrom` / `notice` 语义；教室使用状况的缓存键带 `room-usage` 前缀，
   两者互不覆盖。TTL 60 秒；部分教学楼失败的结果不缓存，下一次重试。
@@ -253,6 +266,9 @@ GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
 `BenbuClassroomParser` 的 42 格结构（7 天 × 6 个两节块）；`场地` 下拉是否能选单间
 **未实测** —— 本实现不依赖它，始终取整楼网格后切行。上述成功路径用本地假教务覆盖，
 真实会话失效时返回 `session-expired`、不会退化成空数组，这一点已用真实端点验证。
+分页行为本身用一次新鲜会话在真实教务上单独核对过（`pageCount` 必填、`pageSize` 被服务端
+照办、8 栋楼的 `pageCddm` 下拉与网格行名集合完全一致），但修好之后的整条链路没有在有效
+会话下端到端跑过。
 
 ## 学分进度与培养方案（只读）
 
@@ -342,6 +358,13 @@ GET /api/hita/room-usage?date=2026-10-12&rooms=正心603&begin=1&end=12&force=1
 `/kjscx/queryKjs`（某学期某周的空教室表）。复用浏览器登录得到的 Cookie 与
 `lib/http.js`，不另起登录；教务那张表是 7 天 × 6 个两节块，插件按日期换算出星期，
 再用 `SECTION_TIMES` 把节次换成时刻。路径是 `/kjscx/`（教室查询），不是课表的 `/kbcx/`。
+
+**教室表是分页的，必须翻完**：`queryKjs` 默认 **20 行/页**，一栋楼远不止 20 间（实测正心楼
+158 间 = 8 页）。插件每次请求都带 `pageNo` / `pageSize` / `pageCount`（**`pageCount` 必填**，
+缺它或传 `0` 服务端会回 0 行空表），首页用 `pageSize = 200`，响应里 `pageCount > 1` 就把
+剩下的页翻完并按教室名去重合并。任何一页失败、某页返回 0 行、或与响应里 `pageCddm` 下拉的
+教室名清单对不上，整栋楼判 `incomplete` 并放弃本次查询：`failedBuildings`（带 `page`）与
+`warnings` 点名页码，**不写缓存**，绝不把「只读到第一页」当成完整答案。
 
 **HTTP**（只注册 GET，没有 POST/PUT/DELETE 变体）：
 

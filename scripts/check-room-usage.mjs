@@ -12,7 +12,9 @@
  *      force 回源、无会话回落、会话过期回落、缓存返回副本；
  *   8. 没有缓存时如实失败（no-cookie / session-expired），逐块 unknown；
  *   9. 部分教学楼失败：成功楼照常返回，失败楼标 unknown + warnings，不写缓存；
- *  10. 请求参数与真实教务一致（pageXnxq / pageZc1 / pageZc2 / pageLhdm / pageCddm）。
+ *  10. 请求参数与真实教务一致（pageXnxq / pageZc1 / pageZc2 / pageLhdm / pageCddm）；
+ *  11. 分页：教室表翻完 pageCount 页后，第 2 页的教室（正心21）不再被报成
+ *      unknown-room；第 2 页失败时该楼逐块 unknown + warnings，不写缓存。
  */
 
 import assert from 'node:assert/strict';
@@ -27,6 +29,7 @@ import {
 } from '../lib/room-usage.js';
 import {
   fetchEmptyRooms, validateEmptyRoomQuery, clearEmptyRoomsCache,
+  ROOM_PAGE_ATTEMPTS, ROOM_PAGE_SIZE,
 } from '../lib/empty-rooms.js';
 
 const term = { code: '2026-20271', startDate: '2026-08-31', totalWeeks: 20, campus: 'benbu' };
@@ -61,11 +64,16 @@ const FREE_CELL = '<td>&nbsp;</td>';
  * 正心603：周一 1-2 占用（本地有等离子体物理）、周一 5-6 占用（课表里没有）、
  * 周一 7-8 认不出、其余空闲；正心604 全天空闲。
  * 致知21：周二 3-4 占用（本地有大学物理）；致知202 全天空闲。
+ *
+ * 正心楼另有 22 间填充教室 + 「正心21」（排到第 25 位），用来验分页：服务端每页
+ * 只认 20 行时，正心21 在第 2 页，旧实现只读第一页就会把它报成 unknown-room。
  */
 const ROOMS_BY_BUILDING = {
   '01': [
     { name: '正心603', capacity: 60, marks: { [indexOf(1, 1)]: OCCUPIED_CELL, [indexOf(1, 3)]: OCCUPIED_CELL, [indexOf(1, 4)]: UNKNOWN_CELL } },
     { name: '正心604', capacity: null, marks: {} },
+    ...Array.from({ length: 22 }, (_, i) => ({ name: `正心${700 + i}`, capacity: null, marks: {} })),
+    { name: '正心21', capacity: 40, marks: { [indexOf(3, 2)]: OCCUPIED_CELL, [indexOf(3, 3)]: OCCUPIED_CELL } },
   ],
   '02': [
     { name: '致知21', capacity: 30, marks: { [indexOf(1, 3)]: OCCUPIED_CELL, [indexOf(2, 2)]: OCCUPIED_CELL } },
@@ -73,19 +81,38 @@ const ROOMS_BY_BUILDING = {
   ],
 };
 
-function gridHtml(code) {
-  const rooms = ROOMS_BY_BUILDING[code] ?? [];
-  const rows = rooms.map((room) => {
-    const cells = Array.from({ length: 42 }, (_, index) => room.marks[index] ?? FREE_CELL).join('');
-    return `<tr><td>${room.name}</td><td>${room.capacity === null ? '' : `${room.capacity}人`}</td>${cells}</tr>`;
-  }).join('');
-  return `<table class="dataTable"><tr><th>教室名称</th><th>人数</th>${'<th>时段</th>'.repeat(42)}</tr>${rows}</table>`;
+function rowHtml(room) {
+  const cells = Array.from({ length: 42 }, (_, index) => room.marks[index] ?? FREE_CELL).join('');
+  return `<tr><td>${room.name}</td><td>${room.capacity === null ? '' : `${room.capacity}人`}</td>${cells}</tr>`;
+}
+
+/**
+ * 渲染一页响应：场地下拉框（整栋楼，不受分页影响）+ 翻页表单 + 当前页的表格。
+ * 与真实教务一致：一页装得下时不渲染翻页表单。
+ */
+function pageHtml(rooms, { pageCount, pageSize, optionNames }) {
+  const options = optionNames.map((name, i) => `<option value="${3000 + i}">${name}</option>`).join('');
+  const pager = pageCount > 1
+    ? `<form name="page" action="/kjscx/queryKjs" method="post">
+<input type="hidden" id="pageNo" name="pageNo" />
+<input type="hidden" id="pageSize" name="pageSize" value="${pageSize}" />
+<input type="hidden" id="pageCount" name="pageCount" value="${pageCount}" />
+</form>`
+    : '';
+  const rows = rooms.map(rowHtml).join('');
+  return `<html><body><form id="queryform" name="queryform" method="post">
+<select name="pageCddm"><option value="">-全部-</option>${options}</select>
+</form>${pager}<table class="dataTable"><tr><th>教室名称</th><th>人数</th>${'<th>时段</th>'.repeat(42)}</tr>${rows}</table></body></html>`;
 }
 
 const state = {
   mode: 'ok',
   /** 这些教学楼代码的 queryKjs 返回 500，用来验部分失败。 */
   roomsFail: new Set(),
+  /** 只让某一栋楼的某一页返回 500；null = 不按页失败。 */
+  failPage: null,
+  /** 服务端认可的每页行数上限；null = 完全按请求的 pageSize 走。 */
+  pageSizeCap: null,
   lastRoomQuery: null,
   roomRequests: [],
 };
@@ -114,19 +141,37 @@ const server = createServer(async (req, res) => {
     const params = new URLSearchParams(body);
     state.lastRoomQuery = Object.fromEntries(params);
     const building = params.get('pageLhdm') ?? '';
-    state.roomRequests.push({ building, at: Date.now() });
+    const pageNo = Math.max(1, Number(params.get('pageNo') ?? '1') || 1);
+    const requestedSize = Math.max(1, Number(params.get('pageSize') ?? '20') || 20);
+    const pageCountParam = params.get('pageCount');
+    state.roomRequests.push({ building, pageNo, at: Date.now() });
 
     if (state.mode === 'expired') {
       res.statusCode = 401;
       res.end('<html><body>页面过期，请重新登录</body></html>');
       return;
     }
-    if (state.roomsFail.has(building)) {
+    if (state.roomsFail.has(building)
+      || (state.failPage !== null && state.failPage.building === building && state.failPage.page === pageNo)) {
       res.statusCode = 500;
       res.end('upstream failure');
       return;
     }
-    res.end(gridHtml(building));
+
+    const rooms = ROOMS_BY_BUILDING[building] ?? [];
+    const optionNames = rooms.map((room) => room.name);
+    // 与真实教务一致：请求里没有 pageCount（或 pageCount=0）时回一张 0 行的空表。
+    if (pageCountParam === null || Number(pageCountParam) === 0) {
+      res.end(pageHtml([], { pageCount: 1, pageSize: requestedSize, optionNames }));
+      return;
+    }
+    const size = state.pageSizeCap === null ? requestedSize : Math.min(requestedSize, state.pageSizeCap);
+    const pageCount = Math.max(1, Math.ceil(rooms.length / size));
+    res.end(pageHtml(rooms.slice((pageNo - 1) * size, pageNo * size), {
+      pageCount,
+      pageSize: size,
+      optionNames,
+    }));
     return;
   }
 
@@ -162,6 +207,8 @@ async function resetState() {
   await rm(cacheFile, { force: true });
   state.mode = 'ok';
   state.roomsFail.clear();
+  state.failPage = null;
+  state.pageSizeCap = null;
   state.roomRequests.length = 0;
   state.lastRoomQuery = null;
   clock = T0;
@@ -292,7 +339,10 @@ try {
   assert.equal(state.lastRoomQuery.pageXiaoqu, '', '校区留空');
   assert.equal(state.lastRoomQuery.pageLhdm, '01', '教学楼代码');
   assert.equal(state.lastRoomQuery.pageCddm, '', '场地留空（整楼网格由插件切行）');
-  ok('请求参数与真实教务一致');
+  assert.equal(state.lastRoomQuery.pageNo, '1', '必须带 pageNo');
+  assert.equal(state.lastRoomQuery.pageSize, String(ROOM_PAGE_SIZE), '必须带 pageSize');
+  assert.equal(state.lastRoomQuery.pageCount, '1', '必须带 pageCount（缺了服务端回空表）');
+  ok('请求参数与真实教务一致（含翻页三参数）');
 
   /* ---------------- 2. begin / end 只保留相交的两节块 ---------------- */
   clock += 1000;
@@ -490,7 +540,8 @@ try {
   const requestsAfterPartial = roomRequests();
   const retryPartial = await call(partialQuery);
   assert.equal(retryPartial.source, 'live', '部分失败不缓存，下一次必须重试');
-  assert.equal(roomRequests(), requestsAfterPartial + 2, '重试会重新请求两栋楼');
+  assert.equal(roomRequests(), requestsAfterPartial + 2 + (ROOM_PAGE_ATTEMPTS - 1),
+    '重试会重新请求两栋楼（失败的那栋按 ROOM_PAGE_ATTEMPTS 重试）');
   state.roomsFail.clear();
   const recovered = await call(partialQuery);
   assert.equal(recovered.ok, true, recovered.message);
@@ -507,6 +558,47 @@ try {
   assert.equal(allFailed.reason, 'http-error');
   assert.equal(allFailed.rooms[0].slots.every((slot) => slot.status === 'unknown'), true);
   ok('全部教学楼失败 → ok:false + 逐块 unknown');
+
+  /* ---------------- 11. 分页：第 2 页的教室不再被报成 unknown-room ---------------- */
+  await resetState();
+  state.pageSizeCap = 20;
+  const page2Query = queryFor({ rooms: '正心21', date: '2026-10-14' });
+  const page2 = await call(page2Query, { force: true });
+  assert.equal(page2.ok, true, page2.message);
+  assert.equal(page2.mode, 'room-usage', '按教室反查带 mode:room-usage');
+  assert.notEqual(page2.reason, 'unknown-room', '第 2 页的教室不能被当成「表里没有」');
+  assert.equal(page2.rooms[0].room, '正心21');
+  assert.equal(page2.rooms[0].building, '正心楼');
+  assert.deepEqual(
+    page2.rooms[0].slots.map((slot) => [slot.section, slot.status]),
+    [[1, 'free'], [3, 'occupied'], [5, 'occupied'], [7, 'free'], [9, 'free'], [11, 'free']],
+    '周三 3-4 / 5-6 占用，其余四块空闲',
+  );
+  assert.equal(roomRequests(), 2, '正心楼 25 间 / 每页 20 行 → 翻 2 页');
+  ok('分页：第 2 页的「正心21」查得到 · 周三 3-4 / 5-6 占用，其余空闲');
+
+  /* ---------------- 12. 第 2 页失败：不能把「表里没有」当成答案 ---------------- */
+  await resetState();
+  state.pageSizeCap = 20;
+  state.failPage = { building: '01', page: 2 };
+  const brokenPage = await call(page2Query, { force: true });
+  assert.equal(brokenPage.ok, false, '唯一的楼缺页时不能回 ok:true');
+  assert.notEqual(brokenPage.reason, 'unknown-room', '缺页时不能报「表里没有这间教室」');
+  assert.equal(brokenPage.reason, 'http-error');
+  assert.equal(brokenPage.rooms[0].slots.every((slot) => slot.status === 'unknown'), true,
+    '拿不到完整网格时逐块必须 unknown，不能冒充空闲');
+  assert.equal((await cachedFile())?.entries.length ?? 0, 0, '残缺结果不落盘');
+  ok('第 2 页 500（只查这栋楼）：ok:false · 不报 unknown-room · 逐块 unknown · 不写缓存');
+
+  const mixedPage = await call(queryFor({ rooms: '正心21,致知21', date: '2026-10-14' }), { force: true });
+  assert.equal(mixedPage.ok, true, '别的楼成功时整体仍成功');
+  assert.equal(mixedPage.partial, true);
+  assert.notEqual(mixedPage.reason, 'unknown-room');
+  assert.equal(mixedPage.rooms[0].slots.every((slot) => slot.status === 'unknown'), true, '缺页的楼逐块 unknown');
+  assert.equal(mixedPage.rooms[1].building, '致知楼', '成功的楼照常返回');
+  assert.ok(mixedPage.warnings.some((warning) => warning.includes('正心楼')), 'warnings 要点名失败的楼');
+  assert.equal((await cachedFile())?.entries.length ?? 0, 0, '部分失败不落盘');
+  ok('第 2 页 500 + 其它楼成功：partial · warnings 点名 · 成功楼照常返回 · 不写缓存');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   await rm(cacheRoot, { recursive: true, force: true });

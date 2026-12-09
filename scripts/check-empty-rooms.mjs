@@ -16,7 +16,12 @@
  *   9. 缓存文件损坏按无缓存处理，下一次成功查询自愈；
  *  10. 落盘缓存按 fetchedAt 保留最近 200 条，并按学期清理；
  *  11. 会话失效 / 登录页 / 页面认不出 / HTTP 错误各有不同 reason，
- *      不会被静默报成「没有空教室」。
+ *      不会被静默报成「没有空教室」；
+ *  12. 分页：教务默认一页 20 行，假服务器真的按 pageNo / pageSize 分页，
+ *      >20 间的教学楼必须翻完 pageCount 页、按教室名去重合并、顺序稳定；
+ *      缺 pageCount 时服务端回 0 行空表，插件必须报失败而不是当「没有教室」；
+ *      任何一页失败都不能回 ok:true 的残缺结果，也不写缓存；
+ *  13. 服务端认 pageSize 时单栋仍只发 1 次请求；旧版本缓存文件整份作废。
  */
 
 import assert from 'node:assert/strict';
@@ -25,9 +30,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  fetchEmptyRooms, validateEmptyRoomQuery, clearEmptyRoomsCache, BUILDING_CONCURRENCY,
-  CACHE_MAX_ENTRIES,
+  fetchBuildingRooms, fetchEmptyRooms, validateEmptyRoomQuery, clearEmptyRoomsCache,
+  BUILDING_CONCURRENCY, CACHE_MAX_ENTRIES, CACHE_FILE_VERSION, ROOM_PAGE_ATTEMPTS, ROOM_PAGE_SIZE,
 } from '../lib/empty-rooms.js';
+import { Jar } from '../lib/http.js';
 
 const term = { code: '2026-20271', startDate: '2026-08-31', totalWeeks: 20, campus: 'benbu' };
 const cookies = [{ name: 'JSESSIONID', value: 'fixture-not-a-real-cookie', domain: '127.0.0.1', path: '/' }];
@@ -67,20 +73,26 @@ function table(rows) {
   return `<table class="dataTable"><tr><th>教室名称</th><th>人数</th>${'<th>时段</th>'.repeat(42)}</tr>${rows}</table>`;
 }
 
-const buildingOne = table(
-  `<tr><td>正心101</td><td>60人</td>${cells(8)}</tr>`
-  + `<tr><td>正心102</td><td></td>${cells()}</tr>`,
-);
-const buildingTwo = table(
-  `<tr><td>致知201</td><td>80人</td>${cells()}</tr>`
-  + `<tr><td>致知202</td><td>30人</td>${cells(8)}</tr>`,
-);
+/**
+ * 大教学楼：30 间，超过教务默认的 20 行/页。
+ * 第 9 间（第一页）与第 26 间（第二页）在周二 5-6 有课。
+ */
+const BIG_BUILDING = { DM: '09', MC: '大教学楼' };
+const BIG_ROOMS = Array.from({ length: 30 }, (_, i) => ({
+  name: `大教${101 + i}`,
+  capacity: i % 3 === 0 ? 60 : null,
+  occupiedCell: i === 8 || i === 25 ? 8 : -1,
+}));
 
 const state = {
   mode: 'ok',
   buildings: DEFAULT_BUILDINGS.slice(),
   /** 这些教学楼代码的 queryKjs 返回 500，用来验部分失败。 */
   roomsFail: new Set(),
+  /** 只让某一栋楼的某一页返回 500；null = 不按页失败。 */
+  failPage: null,
+  /** 服务端认可的每页行数上限；null = 完全按请求的 pageSize 走。 */
+  pageSizeCap: null,
   /** queryKjs 的响应延迟，用来验并发。 */
   delayMs: 0,
   lastRoomQuery: null,
@@ -90,16 +102,51 @@ const state = {
   maxInFlight: 0,
 };
 
-/** 按当前教学楼列表生成课表：每栋 1 间空（周二 5-6）、1 间占用。 */
-function fixtureFor(code) {
+/** 按当前教学楼列表生成教室：与旧 fixture 一致（每栋 2 间），大教学楼 30 间。 */
+function allRoomsOf(code) {
   const row = state.buildings.find((item) => item.DM === code) ?? { DM: code, MC: code };
-  if (row.MC === '正心楼') return buildingOne;
-  if (row.MC === '致知楼') return buildingTwo;
+  if (row.MC === BIG_BUILDING.MC) return BIG_ROOMS;
+  if (row.MC === '正心楼') {
+    return [
+      { name: '正心101', capacity: 60, occupiedCell: 8 },
+      { name: '正心102', capacity: null, occupiedCell: -1 },
+    ];
+  }
+  if (row.MC === '致知楼') {
+    return [
+      { name: '致知201', capacity: 80, occupiedCell: -1 },
+      { name: '致知202', capacity: 30, occupiedCell: 8 },
+    ];
+  }
   const short = row.MC.replace(/楼$/, '');
-  return table(
-    `<tr><td>${short}101</td><td>60人</td>${cells(8)}</tr>`
-    + `<tr><td>${short}102</td><td></td>${cells()}</tr>`,
-  );
+  return [
+    { name: `${short}101`, capacity: 60, occupiedCell: 8 },
+    { name: `${short}102`, capacity: null, occupiedCell: -1 },
+  ];
+}
+
+function rowHtml(room) {
+  const capacity = room.capacity === null ? '' : `${room.capacity}人`;
+  return `<tr><td>${room.name}</td><td>${capacity}</td>${cells(room.occupiedCell)}</tr>`;
+}
+
+/**
+ * 渲染一页响应：场地下拉框（整栋楼，不受分页影响）+ 翻页表单 + 当前页的表格。
+ * 与真实教务一致：一页装得下时不渲染翻页表单。
+ */
+function pageHtml(rooms, { pageCount, pageSize, optionNames }) {
+  const options = optionNames.map((name, i) => `<option value="${2000 + i}">${name}</option>`).join('');
+  const pager = pageCount > 1
+    ? `<form name="page" action="/kjscx/queryKjs" method="post">
+<input type="hidden" id="pageNo" name="pageNo" />
+<input type="hidden" id="pageSize" name="pageSize" value="${pageSize}" />
+<input type="hidden" id="pageCount" name="pageCount" value="${pageCount}" />
+</form>`
+    : '';
+  return `<html><body><form id="queryform" name="queryform" method="post">
+<select name="pageXnxq"><option value="2026-20271" selected="selected">2026秋季</option></select>
+<select name="pageCddm"><option value="">-全部-</option>${options}</select>
+</form>${pager}${table(rooms.map(rowHtml).join(''))}</body></html>`;
 }
 
 const server = createServer(async (req, res) => {
@@ -130,7 +177,10 @@ const server = createServer(async (req, res) => {
     const params = new URLSearchParams(body);
     state.lastRoomQuery = Object.fromEntries(params);
     const building = params.get('pageLhdm') ?? '';
-    state.roomRequests.push({ building, at: Date.now() });
+    const pageNo = Math.max(1, Number(params.get('pageNo') ?? '1') || 1);
+    const requestedSize = Math.max(1, Number(params.get('pageSize') ?? '20') || 20);
+    const pageCountParam = params.get('pageCount');
+    state.roomRequests.push({ building, pageNo, at: Date.now() });
     state.inFlight += 1;
     state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
     if (state.delayMs > 0) {
@@ -150,12 +200,27 @@ const server = createServer(async (req, res) => {
       res.end('<html><body><div>服务异常</div></body></html>');
       return;
     }
-    if (state.roomsFail.has(building)) {
+    if (state.roomsFail.has(building)
+      || (state.failPage !== null && state.failPage.building === building && state.failPage.page === pageNo)) {
       res.statusCode = 500;
       res.end('upstream failure');
       return;
     }
-    res.end(fixtureFor(building));
+
+    const rooms = allRoomsOf(building);
+    const optionNames = rooms.map((room) => room.name);
+    // 与真实教务一致：请求里没有 pageCount（或 pageCount=0）时回一张 0 行的空表。
+    if (pageCountParam === null || Number(pageCountParam) === 0) {
+      res.end(pageHtml([], { pageCount: 1, pageSize: requestedSize, optionNames }));
+      return;
+    }
+    const size = state.pageSizeCap === null ? requestedSize : Math.min(requestedSize, state.pageSizeCap);
+    const pageCount = Math.max(1, Math.ceil(rooms.length / size));
+    res.end(pageHtml(rooms.slice((pageNo - 1) * size, pageNo * size), {
+      pageCount,
+      pageSize: size,
+      optionNames,
+    }));
     return;
   }
 
@@ -184,6 +249,8 @@ async function resetState() {
   state.mode = 'ok';
   state.buildings = DEFAULT_BUILDINGS.slice();
   state.roomsFail.clear();
+  state.failPage = null;
+  state.pageSizeCap = null;
   state.delayMs = 0;
   state.roomRequests.length = 0;
   state.inFlight = 0;
@@ -231,7 +298,7 @@ function seedEntry(index, { termCode = term.code, fetchedAt = new Date(T0 - (300
 
 async function seedCache(entries) {
   await writeFile(cacheFile, JSON.stringify({
-    version: 1,
+    version: CACHE_FILE_VERSION,
     savedAt: new Date(T0).toISOString(),
     entries,
   }, null, 2), 'utf8');
@@ -288,7 +355,10 @@ try {
   assert.equal(state.lastRoomQuery.pageLhdm, '01', '教学楼代码');
   assert.equal(state.lastRoomQuery.pageXiaoqu, '', '校区留空');
   assert.equal(state.lastRoomQuery.pageCddm, '', '场地留空');
-  ok('查询参数与教务页面一致（pageXnxq / pageZc1 / pageZc2 / pageLhdm）');
+  assert.equal(state.lastRoomQuery.pageNo, '1', '必须带 pageNo');
+  assert.equal(state.lastRoomQuery.pageSize, String(ROOM_PAGE_SIZE), '必须带 pageSize（缺 pageCount 时服务端回空表）');
+  assert.equal(state.lastRoomQuery.pageCount, '1', '必须带 pageCount');
+  ok('查询参数与教务页面一致（pageXnxq / pageZc1 / pageZc2 / pageLhdm + 翻页三参数）');
 
   /* ---------------- 2. TTL 内命中：source:cache + 日期 + 不发请求 ---------------- */
   clock = T0 + 1000;
@@ -356,7 +426,7 @@ try {
   assert.deepEqual(fallback.dataFrom, forced.dataFrom);
   assert.match(fallback.notice, /^force 回源失败：教务会话已过期/);
   assert.ok(fallback.notice.includes('2026-12-01 05:13'), `notice 要带抓取日期：${fallback.notice}`);
-  assert.equal(roomRequests(), beforeFallback + 1, 'force 仍会尝试请求一次');
+  assert.equal(roomRequests(), beforeFallback + ROOM_PAGE_ATTEMPTS, 'force 仍会尝试请求（单页失败按 ROOM_PAGE_ATTEMPTS 重试）');
   ok('会话过期 + force：回落缓存 · stale:true · sessionExpired:true · notice 说明原因');
 
   /* ---------------- 7. 会话过期 + 缓存过期：仍然回落 ---------------- */
@@ -490,7 +560,8 @@ try {
   const requestsAfterPartial = roomRequests();
   const retryPartial = await call(allQuery);
   assert.equal(retryPartial.source, 'live', '部分失败结果不缓存，下一次查询必须重试');
-  assert.equal(roomRequests(), requestsAfterPartial + 2, '重试会重新请求全部教学楼');
+  assert.equal(roomRequests(), requestsAfterPartial + 2 + (ROOM_PAGE_ATTEMPTS - 1),
+    '重试会重新请求全部教学楼（失败的那栋按 ROOM_PAGE_ATTEMPTS 重试）');
   state.roomsFail.clear();
   const recovered = await call(allQuery);
   assert.equal(recovered.ok, true, recovered.message);
@@ -563,6 +634,83 @@ try {
   assert.deepEqual(orderRuns[1], orderRuns[0], '第 2 次 rooms 顺序应与第 1 次一致');
   assert.deepEqual(orderRuns[2], orderRuns[0], '第 3 次 rooms 顺序应与第 1 次一致');
   ok('并发查楼连续 3 次：rooms 顺序稳定');
+
+  /* ---------------- 19. 分页：>20 间必须翻完 pageCount 页 ---------------- */
+  await resetState();
+  state.buildings = [...DEFAULT_BUILDINGS, BIG_BUILDING];
+  state.pageSizeCap = 20;
+  const bigQuery = queryFor({ building: BIG_BUILDING.MC });
+  const grid = await fetchBuildingRooms(
+    new Jar(cookies, '127.0.0.1'),
+    base,
+    bigQuery,
+    { id: BIG_BUILDING.DM, name: BIG_BUILDING.MC },
+  );
+  assert.equal(grid.ok, true, grid.message);
+  assert.equal(grid.pages, 2, '30 间 / 每页 20 行 = 2 页');
+  assert.equal(grid.rooms.length, BIG_ROOMS.length, '两页合并后必须是全部 30 间');
+  assert.deepEqual(grid.rooms.map((room) => room.name), BIG_ROOMS.map((room) => room.name),
+    '按教室名去重合并，顺序与场地列表一致、无重复');
+  assert.equal(new Set(grid.rooms.map((room) => room.name)).size, BIG_ROOMS.length, '不能有重复教室');
+  ok('分页：30 间教学楼翻完 2 页 · 合并 30 间 · 无重复 · 顺序稳定');
+
+  const bigFree = await call(bigQuery, { force: true });
+  assert.equal(bigFree.ok, true, bigFree.message);
+  assert.equal(bigFree.mode, 'free-rooms', '空教室结果带 mode:free-rooms');
+  assert.equal(bigFree.count, 28, '30 间里只有第 9 间（第一页）与第 26 间（第二页）周二 5-6 有课');
+  assert.equal(bigFree.rooms.some((room) => room.room === '大教121'), true, '第 2 页的教室必须出现在结果里');
+  assert.equal(bigFree.rooms.some((room) => room.room === '大教126'), false, '第 2 页有课的教室不能被当成空闲');
+  assert.equal(bigFree.rooms.some((room) => room.room === '大教109'), false, '第 1 页有课的教室不能被当成空闲');
+  ok('空教室：第 2 页教室进入结果 · 两页的有课教室都没被当成空闲');
+
+  /* ---------------- 20. 缺 pageCount：服务端回空表，必须报失败 ---------------- */
+  await resetState();
+  state.buildings = [...DEFAULT_BUILDINGS, BIG_BUILDING];
+  const noPager = await fetchBuildingRooms(
+    new Jar(cookies, '127.0.0.1'),
+    base,
+    bigQuery,
+    { id: BIG_BUILDING.DM, name: BIG_BUILDING.MC },
+  );
+  assert.equal(noPager.ok, true, noPager.message);
+  assert.equal(noPager.rooms.length, BIG_ROOMS.length, '服务端认 pageSize 时一次拿全');
+  assert.equal(roomRequests(), 1, '服务端认 pageSize 时单栋只发 1 次请求');
+  ok('服务端认 pageSize：单栋仍只发 1 次请求');
+
+  /* ---------------- 21. 第 2 页失败：绝不静默截断 ---------------- */
+  await resetState();
+  state.buildings = [...DEFAULT_BUILDINGS, BIG_BUILDING];
+  state.pageSizeCap = 20;
+  state.failPage = { building: BIG_BUILDING.DM, page: 2 };
+  const brokenPage = await call(bigQuery, { force: true });
+  assert.equal(brokenPage.ok, false, '第 2 页没取到不能回 ok:true');
+  assert.notEqual(brokenPage.count, 20, '不能把第一页的 20 间当成完整结果');
+  assert.equal(brokenPage.rooms, undefined, '残缺结果不能当空教室列表返回');
+  assert.ok(brokenPage.message.includes('第 2 页'), `错误文案要点名第 2 页：${brokenPage.message}`);
+  assert.equal((await cachedFile())?.entries.length ?? 0, 0, '残缺结果不写缓存');
+  ok('第 2 页 500：ok:false · 点名第 2 页 · 不写缓存（不是静默的 20 条）');
+
+  const partialPage = await call(queryFor(), { force: true });
+  assert.equal(partialPage.ok, true, '别的楼成功时整体仍成功');
+  assert.equal(partialPage.rooms.some((room) => room.building === BIG_BUILDING.MC), false, '缺页的楼不能出现在结果里');
+  assert.ok(partialPage.warnings.some((warning) => warning.includes(BIG_BUILDING.MC)),
+    `warnings 要点名缺页的楼：${JSON.stringify(partialPage.warnings)}`);
+  assert.equal(partialPage.failedBuildings?.[0]?.page, 2, 'failedBuildings 记下失败页号');
+  assert.equal((await cachedFile())?.entries.length ?? 0, 0, '部分失败不写缓存');
+  ok('第 2 页 500 + 其它楼成功：warnings 点名 · failedBuildings 带页号 · 不写缓存');
+
+  /* ---------------- 22. 旧版本缓存文件整份作废 ---------------- */
+  await resetState();
+  await call(singleQuery);
+  const goodDisk = await cachedFile();
+  assert.equal(goodDisk.version, CACHE_FILE_VERSION, '落盘版本号是当前版本');
+  await writeFile(cacheFile, JSON.stringify({ ...goodDisk, version: CACHE_FILE_VERSION - 1 }, null, 2), 'utf8');
+  clearEmptyRoomsCache();
+  state.mode = 'expired';
+  const staleVersion = await call(singleQuery);
+  assert.equal(staleVersion.ok, false, '旧版本（可能被分页截断）的缓存不能当完整结果用');
+  assert.equal(staleVersion.reason, 'session-expired');
+  ok('旧版本缓存文件作废：不会把「只拿到 20 间」的旧条目当成完整答案');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   await rm(cacheRoot, { recursive: true, force: true });
