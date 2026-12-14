@@ -3,6 +3,24 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.10.2 — 2026-12-14
+
+放宽 DSH 适配范围到 `0.3.0-rc.1`。
+
+- `engines.dsh` 由 `^0.2.1-rc.1` 改为 `>=0.2.1-rc.1 <0.4.0-0`。原来是 caret 区间，
+  上界是 `<0.3.0`，把 `0.3.0-rc.1` 挡在门外：安装层报
+  「Plugin dsh-hita@1.10.1 is incompatible with dsh 0.3.0-rc.1」，
+  启动层跳过 profile bundle。
+- 上界写 `<0.4.0-0` 而不是 `<0.4.0`：`includePrerelease: true` 时 `0.4.0-rc.1 < 0.4.0`，
+  写 `<0.4.0` 会误放行 0.4 的预发布。`scripts/check-update.mjs` 把这条反例也固化成用例。
+- 在 WSL（`dsh-superagent`，Node 22.20.0）用独立 prefix 装 `@deepseek-ai/dsh@0.3.0-rc.1`、
+  临时 `DSH_HOME` 与 `link:` 插件复测：宿主半包加载、15 个工具注册、`/api/hita/*` 路由、
+  `client.js` 构建与首页注入均通过；`npm run check` 全绿。
+- **未验证**：0.3.0-rc.1 下真实浏览器 UI 交互、接真实模型的工具调用链、
+  `--public-url` 子路径反代场景（`client.js` 里 `const API = '/api/hita'` 是绝对路径）。
+- 说明：`@deepseek-ai/dsh@0.3.0-rc.1` 自身声明 `engines.node = "^24.22.3 || >=26.13.1"`，
+  宿主侧升级时 Node 需一并升到 24+；插件自身仍是 `node >= 20`。
+
 ## 1.10.1 — 2026-12-09
 
 修复空教室 / 教室使用状况只读了第一页教室表、把大教学楼整片漏掉的问题，并把两个查询合并成统一入口。

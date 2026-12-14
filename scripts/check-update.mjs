@@ -9,6 +9,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   parseVersion, validVersion, compareVersions, sameVersion, diffVersion, satisfiesRange,
 } from '../lib/version.js';
@@ -54,6 +55,24 @@ assert.equal(satisfiesRange('0.2.2-rc.5', '^0.2.1-rc.1'), true, '区间内更高
 assert.equal(satisfiesRange('0.3.0', '^0.2.1-rc.1'), false, '越过 caret 上界');
 assert.equal(satisfiesRange('0.2.0', '^0.2.1-rc.1'), false, '低于 caret 下界');
 assert.equal(satisfiesRange('0.2.1-alpha', '^0.2.1-rc.1'), false, '低于预发布下界');
+
+// 现用范围：跨 0.2 → 0.3，上界用 <0.4.0-0 排除 0.4 的预发布
+const DSH_RANGE = '>=0.2.1-rc.1 <0.4.0-0';
+assert.equal(satisfiesRange('0.2.1-rc.3', DSH_RANGE), true, '现用范围含 0.2.1-rc.3');
+assert.equal(satisfiesRange('0.2.2-rc.5', DSH_RANGE), true, '现用范围含 0.2.2-rc.5');
+assert.equal(satisfiesRange('0.3.0-rc.1', DSH_RANGE), true, '现用范围含 0.3.0-rc.1');
+assert.equal(satisfiesRange('0.4.0-rc.1', DSH_RANGE), false, '<0.4.0-0 必须挡住 0.4 的预发布');
+assert.equal(satisfiesRange('0.4.0', DSH_RANGE), false, '现用范围不含 0.4.0');
+assert.equal(satisfiesRange('0.2.0', DSH_RANGE), false, '现用范围下界仍是 0.2.1-rc.1');
+assert.equal(satisfiesRange('0.4.0-rc.1', '>=0.2.1-rc.1 <0.4.0'), true,
+  '反例：上界写 <0.4.0 会误放行 0.4.0-rc.1（这是用 <0.4.0-0 的原因）');
+
+// package.json 里的实际约束必须与断言用的一致
+{
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.engines.dsh, DSH_RANGE, 'package.json 的 engines.dsh 与用例范围一致');
+  ok('engines.dsh 范围', DSH_RANGE);
+}
 assert.equal(satisfiesRange('1.2.3', '~1.2.3'), true);
 assert.equal(satisfiesRange('1.3.0', '~1.2.3'), false, '~ 只到下一个次版本');
 assert.equal(satisfiesRange('1.9.9', '^1.2.3'), true);
