@@ -3,6 +3,20 @@
 本项目的版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 `major` 改数据结构或工具签名，`minor` 加功能，`patch` 修 bug。
 
+## 1.10.3 — 2026-12-19
+
+适配 DSH `0.3.0-rc.4`。
+
+- `engines.dsh` 维持 `>=0.2.1-rc.1 <0.4.0-0`（已覆盖 `0.3.0-rc.4`），不需要再改范围。
+- 在 DSH Desktop（内置 `@deepseek-ai/dsh` `0.3.0-rc.4`）上实测：插件已加载，`hita_update_check` 与
+  `hita_overview` 工具正常返回数据；`plugin_manager` 中 `dsh-hita` bundle 为 `enabled: true`。
+- 对照安装目录的升级指南：`0.3.0-rc.1` → `0.3.0-rc.4` 之间只有 Computer Use（内置化、开关默认、
+  `computer-use` skill）与 Chat 预设工具范围的变更，没有涉及本插件用到的 Cordis 服务、工具定义、
+  Web 路由或客户端槽位。`0.3.0-rc.3` 目录没有新增 guide 条目。
+- `scripts/check-update.mjs` 增加 `0.3.0-rc.4` 落在现用范围的断言。
+- 说明：此前在 WSL 独立 prefix 逐层验证的是 `0.3.0-rc.1`；`0.3.0-rc.4` 只做了 Desktop 实机加载
+  与工具调用，未在 WSL 隔离环境重跑完整四层验证，也未在真实浏览器里做 UI 交互验收。
+
 ## 1.10.2 — 2026-12-14
 
 放宽 DSH 适配范围到 `0.3.0-rc.1`。

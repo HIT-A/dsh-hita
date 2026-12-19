@@ -61,6 +61,7 @@ const DSH_RANGE = '>=0.2.1-rc.1 <0.4.0-0';
 assert.equal(satisfiesRange('0.2.1-rc.3', DSH_RANGE), true, '现用范围含 0.2.1-rc.3');
 assert.equal(satisfiesRange('0.2.2-rc.5', DSH_RANGE), true, '现用范围含 0.2.2-rc.5');
 assert.equal(satisfiesRange('0.3.0-rc.1', DSH_RANGE), true, '现用范围含 0.3.0-rc.1');
+assert.equal(satisfiesRange('0.3.0-rc.4', DSH_RANGE), true, '现用范围含 0.3.0-rc.4（当前实测版本）');
 assert.equal(satisfiesRange('0.4.0-rc.1', DSH_RANGE), false, '<0.4.0-0 必须挡住 0.4 的预发布');
 assert.equal(satisfiesRange('0.4.0', DSH_RANGE), false, '现用范围不含 0.4.0');
 assert.equal(satisfiesRange('0.2.0', DSH_RANGE), false, '现用范围下界仍是 0.2.1-rc.1');
